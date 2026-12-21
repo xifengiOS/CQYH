@@ -11,6 +11,7 @@ bool PreparePhantomSwap(CCharacter* caster, CSpellInstance* spell);
 bool IsPhantomSwap(CSpellInstance* spell);
 void AdjustDamage(CBullet* bullet);
 void AddHolyDamage(CBullet* bullet);
+bool IsMoon(CNpc* npc);
 bool TickMoon(CNpc* npc);
 int CorePetCount(CRole* owner);
 bool CanSummonCore(CRole* owner, int spellId, int baseLimit);

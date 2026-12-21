@@ -100,6 +100,9 @@ using var startupLease=new StartupLease(Path.Combine(Environment.GetFolderPath(E
 
 bool anotherGameRunning=System.Diagnostics.Process.GetProcessesByName("MMOGame-Win64-Shipping").Any(p=>{using(p){return true;}});
 
+// The startup lease serializes selection of the original or private game directory.
+using var skillView=sceneMode ? SkillLaunchView.Open(root) : null;
+if(skillView!=null)root=skillView.Root;
 File.WriteAllText(Path.Combine(output,"client-root.txt"),root);
 
 if(!SwvenHookProfile.TryLoad(root,out var profile))throw new InvalidDataException("内置启动配置缺失或无效，请重新获取登录器");
@@ -282,6 +285,9 @@ environment["CQYH_SWVEN_ORIGINAL_NETWORK_N"]=originalNetworkPublic.RootElement.G
 var displayArgs=OwnedSwvenStartup.StartupDisplay.ForLaunch(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"My Games"),key);
 if(sceneMode)displayArgs+=" -LOG="+bridge.RefineEvents.Name;
 Log(displayArgs.Length==0?"沿用已有显示配置":"首次启动或显示设置不适用，本次采用 1280×720 窗口模式");
+displayArgs+=" -SS:DynamicShadows=False,MotionBlur=False,DepthOfField=False,AmbientOcclusion=False,MaxMultiSamples=1,SkeletalMeshLODBias=1,MaxAnisotropy=4,Distortion=False,FilteredDistortion=False,LightEnvironmentShadows=False,bAllowLightShafts=False,MaxParticleSpriteCount=8248,MaxParticleSubUVCount=8248";
+displayArgs+=" -MAXLOD:Character=512,CharacterNormalMap=512,CharacterSpecular=512,Weapon=512,WeaponNormalMap=512,WeaponSpecular=512,Effects=512";
+Log("已启用同屏流畅配置。");
 var process=NativeDllInjector.StartWithDllInjection(Path.Combine(root,profile.GameRelativePath),profile.BuildCommandLine(server,ticket.Text)+displayArgs,root,
 
     new[]{Path.Combine(root,profile.InjectDllRelative),Path.Combine(AppContext.BaseDirectory,"SwvenLoginTrace.dll"),Path.Combine(AppContext.BaseDirectory,"SwvenRoleDispatchTrace.dll")},environment);
@@ -331,6 +337,7 @@ while(!process.HasExited){
  if (process.HasExited)
  {
     await Task.WhenAny(windowMonitor,Task.Delay(1200));
+
     Log($"游戏进程已退出 PID={process.Id}，退出码 0x{unchecked((uint)process.ExitCode):X8}。");
  }
 } finally {

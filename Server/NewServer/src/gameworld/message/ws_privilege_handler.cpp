@@ -1,5 +1,6 @@
 #include "ws_rune_transfer_quote.h"
 #include "stdafx.h"
+#include "../../ws_realm_switches.h"
 #include "ws_wushuang_runtime.h"
 #include "ws_strengthen_runtime.h"
 #include "ws_f12_settings.h"
@@ -104,6 +105,10 @@ void CCliMessageHandler::OnWsPrivilege(CRole* role,const char* data){
  }
  if(command==914||command==915){
   const bool confirm=command==915;if(size!=(confirm?7u:15u))return;
+  if(!cqyh::realm::Current().refine){
+   role->Say(role->GetObjID(),cltTvShow,reinterpret_cast<const char*>(u8"本区暂未开启属性洗炼，未消耗材料和金币。"));
+   return;
+  }
   // Reserve the complete preview response before any paid native operation.
   unsigned char* response=nullptr;
   if(!confirm){response=reinterpret_cast<unsigned char*>(m_poPacketAllocator->Alloc(24));if(!response)return;}

@@ -19,6 +19,8 @@ public:
         return true;
     }
     bool allows(unsigned group, bool& valuable) const {
+        // Older clients have no boxes for the three new categories.
+        if (group>=1272 && group<=1274 && groups_!=1536) { valuable=true; return true; }
         if (group>=groups_ || !bit(group)) return false;
         valuable=valuable || bit(group+groups_);
         return true;
@@ -29,16 +31,25 @@ public:
     unsigned save(char* out, unsigned capacity) const {
         const unsigned size=8+groups_/4;
         if (!out || !groups_ || capacity<size) return 0;
-        std::memcpy(out,groups_==1536 ? "WSLF1NEW" : "WSLF1OLD",8);
+        std::memcpy(out,groups_==1536 ? "WSLF2NEW" : "WSLF1OLD",8);
         std::memcpy(out+8,bits_.data(),size-8);
         return size;
     }
     bool restore(const char* tail, unsigned bytes) {
         groups_=0;
         if (!tail || bytes<8) return false;
-        const unsigned groups=!std::memcmp(tail,"WSLF1NEW",8) ? 1536 :
+        const bool legacy=!std::memcmp(tail,"WSLF1NEW",8);
+        const unsigned groups=legacy || !std::memcmp(tail,"WSLF2NEW",8) ? 1536 :
             !std::memcmp(tail,"WSLF1OLD",8) ? 1120 : 0;
-        return apply(groups,reinterpret_cast<const unsigned char*>(tail+8),bytes-8);
+        if (!apply(groups,reinterpret_cast<const unsigned char*>(tail+8),bytes-8)) return false;
+        // Seed only previously unused bits once. A subsequent explicit deselection survives relog.
+        if (legacy) {
+            for (unsigned i=1272;i<=1274;++i) {
+                bits_[i/8]|=1u<<(i%8);
+                bits_[(groups+i)/8]|=1u<<(i%8);
+            }
+        }
+        return true;
     }
 };
 }

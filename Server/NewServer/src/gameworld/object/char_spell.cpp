@@ -20,6 +20,7 @@
 #include "game_world.h"
 #include "spell_data.h"
 #include "spell_instance.h"
+#include "ws_magic_rejection.h"
 #include "spell_bullet.h"
 #include "spell_config.h"
 #include "spell_set.h"
@@ -441,8 +442,29 @@ INT32 CCharacter::CastSpell(CSpell* poSpell, CCharacter* poTarget, INT64 llTarge
 
 	poCastingSpell->GetScanner().SetCenterPt(GetX(), GetY(), GetZ());
 
-	switch(poCastingSpell->GetAttr(satLockType))
-	{
+    // Keep the normal prepare/release/recovery clock. A miss has a visual
+    // point but no locked object, and cannot run a target scanner later.
+    if (GetObjType()==otRole && cqyh::magic_rejection::CanMiss(static_cast<CRole*>(this),poCastingSpell)
+        && (poTarget || poCastingSpell->GetAttr(satLockType)==spltObject || (!x && !y)))
+    {
+        nResult = poTarget ? CheckTarget(poCastingSpell,poTarget) : errSpellNoTarget;
+        if (nResult==errSuccess)
+        {
+            nResult = _PrepareSpell(poCastingSpell,poTarget);
+        }
+        else
+        {
+            PROCESS_ERROR_RET_CODE(nResult==errSpellNoTarget ||
+                (nResult>=errSpellInValidTargetRoleState && nResult<=errSpellInValidTargetNeverBeHit),nResult);
+            if (!poTarget) { x=GetX(); y=GetY(); z=GetZ(); }
+            nResult = CheckTargetPos(this,poCastingSpell,x,y,z,poTarget ? poTarget->GetRadius() : 0,0);
+            PROCESS_ERROR_RET_CODE(nResult==errSuccess,nResult);
+            poCastingSpell->MarkEmptyCast();
+            nResult = _PrepareSpell(poCastingSpell,x,y,z);
+        }
+    }
+    else switch(poCastingSpell->GetAttr(satLockType))
+    {
 	case spltSelf:
 		poTarget = this;
 	case spltObject:
@@ -528,18 +550,20 @@ INT32 CCharacter::CastSpell(CSpell* poSpell, CCharacter* poTarget, INT64 llTarge
 	}
 
     if(poCastingSpell->GetAttr(satCoolDownTriggerType)==spcdtOnPrepare)cqyh::dragon::CooldownWritten(this,poCastingSpell);
-	TrigEvent(meoOnCharCastSuccess, poCastingSpell);
-	cqyh::spear::CastAccepted(this,poCastingSpell->GetID());
-	cqyh::rogue_poison::OnCastSuccess(this,poCastingSpell);
+	if (!poCastingSpell->IsEmptyCast())
+	{
+		TrigEvent(meoOnCharCastSuccess, poCastingSpell);
+		cqyh::spear::CastAccepted(this,poCastingSpell->GetID());
+		cqyh::rogue_poison::OnCastSuccess(this,poCastingSpell);
 
-	ApplyModifierTree(poCastingSpell->GetAttr(satOnPrepare), poCastingSpell);
+		ApplyModifierTree(poCastingSpell->GetAttr(satOnPrepare), poCastingSpell);
 
-    // The cast-success modifiers can grant attack speed on this very swing
-    // (10313/10315). Sample after those synchronous effects, before notifying
-    // the client. The same game frame starts the one clock for this swing.
-    // Sampling before them leaves a stale 15-frame gate against an 11-frame hit.
-    cqyh::physical_cadence::Accepted(this,poCastingSpell);
-
+	    // The cast-success modifiers can grant attack speed on this very swing
+	    // (10313/10315). Sample after those synchronous effects, before notifying
+	    // the client. The same game frame starts the one clock for this swing.
+	    // Sampling before them leaves a stale 15-frame gate against an 11-frame hit.
+	    cqyh::physical_cadence::Accepted(this,poCastingSpell);
+	}
 	if(poCastingSpell->GetAttr(satCancelStiff) && m_oStiffFlag.GetFlag() != 0)
 		Stiff(FALSE, 0, 0);
 
@@ -2892,13 +2916,15 @@ BOOL CCharacter::_OnCastOver(void)
 
 	LOG_PROCESS_ERROR(m_poCastingSpell);
 
-	RollbackModifierTree(m_poCastingSpell->GetAttr(satOnPrepare), m_poCastingSpell);
+	if (!m_poCastingSpell->IsEmptyCast())
+	{
+		RollbackModifierTree(m_poCastingSpell->GetAttr(satOnPrepare), m_poCastingSpell);
 
-	for(INT32 i = 0; i < MAX_EX_CAST; i++)
-		RollbackModifierTree(m_poCastingSpell->GetData()->m_ExCastPoint[i].m_nExOnCast, m_poCastingSpell);
+		for(INT32 i = 0; i < MAX_EX_CAST; i++)
+			RollbackModifierTree(m_poCastingSpell->GetData()->m_ExCastPoint[i].m_nExOnCast, m_poCastingSpell);
 
-	RollbackModifierTree(m_poCastingSpell->GetAttr(satOnCast), m_poCastingSpell);
-
+		RollbackModifierTree(m_poCastingSpell->GetAttr(satOnCast), m_poCastingSpell);
+	}
 	NextSpellSerial();
 
 	m_CastTimer.Disable();
@@ -2947,7 +2973,8 @@ BOOL CCharacter::_OnBreak(void)
 	CCliMessageHandler::GetInstance().DoCharBreakCast(this, m_poCastingSpell, !m_poCastingSpell->IsSelfCancened());
 #endif  // _ROBOT
 
-	ApplyModifierTree(m_poCastingSpell->GetAttr(satOnBreak), m_poCastingSpell);
+	if (!m_poCastingSpell->IsEmptyCast())
+		ApplyModifierTree(m_poCastingSpell->GetAttr(satOnBreak), m_poCastingSpell);
 
 	return Hard();
 Exit0:

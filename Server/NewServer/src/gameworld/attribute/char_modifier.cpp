@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "ws_wolong.h"
+#include "ws_wolong_models.h"
 #include "ws_wushuang_runtime.h"
 #include "ws_legend.h"
 #include "ws_dragon_effects.h"
@@ -6063,23 +6065,25 @@ INT32 ModifierChar_169(void* poTarget, BOOL bIsRollingBack, INT32 nParam1, INT32
     INT32 nDirection8 = 0;
 
     CCharacter* poTargetChar = NULL;
-    CRole* poRole = NULL;
+    UINT32 targetID=0;
 
     CCharacter* poChar = static_cast<CCharacter*>(poTarget);
     LOG_PROCESS_ERROR(poChar);
 
     PROCESS_ERROR(!bIsRollingBack);
 
-    LOG_PROCESS_ERROR(poChar->GetObjType() == otRole);
+    if (poChar->GetObjType()==otRole)
+        targetID=static_cast<CRole*>(poChar)->GetClientUploadTargetID();
+    else if(poChar->GetObjType()==otNpc && cqyh::wolong::IsHuman(static_cast<CNpc*>(poChar)))
+        targetID=cqyh::wolong::Target(poChar->GetObjID());
+    else return mrcError;
 
-    poRole = static_cast<CRole*>(poChar);
+    nDirection8 = ConvertToDir8(poChar->GetFaceDirection());
 
-    nDirection8 = ConvertToDir8(poRole->GetFaceDirection());
+    llGridX = poChar->GetX() / GRID_WIDTH + g_nAdjacentX[nDirection8] * nParam1;
+    llGridY = poChar->GetY() / GRID_WIDTH + g_nAdjacentY[nDirection8] * nParam1;
 
-    llGridX = poRole->GetX() / GRID_WIDTH + g_nAdjacentX[nDirection8] * nParam1;
-    llGridY = poRole->GetY() / GRID_WIDTH + g_nAdjacentY[nDirection8] * nParam1;
-
-    poTargetChar = CGameWorld::GetInstance().FindValidCharacter(poRole->GetClientUploadTargetID());
+    poTargetChar = CGameWorld::GetInstance().FindValidCharacter(targetID);
     PROCESS_SUCCESS(poTargetChar == NULL);
 
     if (g_Abs(poTargetChar->GetX() / GRID_WIDTH - llGridX) <= poTargetChar->GetRadius() / GRID_WIDTH && g_Abs(poTargetChar->GetY() / GRID_WIDTH - llGridY) <= poTargetChar->GetRadius() / GRID_WIDTH)
@@ -7063,6 +7067,8 @@ INT32 ModifierChar_188(void* poTarget, BOOL bIsRollingBack, INT32 nParam1, INT32
 
     LOG_PROCESS_ERROR(!bIsRollingBack);
 
+    // An NPC does not gain player proficiency.
+    if(poChar->GetObjType()==otNpc && cqyh::wolong::IsHuman(static_cast<CNpc*>(poChar)))return mrcTrue;
     LOG_PROCESS_ERROR(poChar->GetObjType() == otRole);
 
     poRole = static_cast<CRole*>(poChar);
@@ -7165,6 +7171,10 @@ INT32 ModifierChar_191(void* poTarget, BOOL bIsRollingBack, INT32 nParam1, INT32
     LOG_PROCESS_ERROR(spell);
 
     poTargetChar = CGameWorld::GetInstance().FindValidCharacter(spell->GetScanner().GetLockedTarget());
+    if(!poTargetChar && poChar->GetObjType()==otNpc && cqyh::wolong::IsHuman(static_cast<CNpc*>(poChar))){
+        poTargetChar=CGameWorld::GetInstance().FindValidCharacter(cqyh::wolong::Target(poChar->GetObjID()));
+        if(!poTargetChar || poTargetChar->GetScene()!=poChar->GetScene() || poTargetChar->IsDead())return mrcFalse;
+    }
     LOG_PROCESS_ERROR(poTargetChar);
 
     PROCESS_SUCCESS(spell->GetScanner().CheckTarget(poChar, poTargetChar) < 0);
@@ -7577,21 +7587,23 @@ INT32 ModifierChar_203(void* poTarget, BOOL bIsRollingBack, INT32 nParam1, INT32
     INT64 llTgGridX = 0, llTgGridY = 0;
 
     CCharacter* poTargetChar = NULL;
-    CRole* poRole = NULL;
+    UINT32 targetID=0;
 
     CCharacter* poChar = static_cast<CCharacter*>(poTarget);
     LOG_PROCESS_ERROR(poChar);
 
     PROCESS_ERROR(!bIsRollingBack);
 
-    LOG_PROCESS_ERROR(poChar->GetObjType() == otRole);
+    if (poChar->GetObjType()==otRole)
+        targetID=static_cast<CRole*>(poChar)->GetClientUploadTargetID();
+    else if(poChar->GetObjType()==otNpc && cqyh::wolong::IsHuman(static_cast<CNpc*>(poChar)))
+        targetID=cqyh::wolong::Target(poChar->GetObjID());
+    else return mrcError;
 
-    poRole = static_cast<CRole*>(poChar);
+    llGridX = poChar->GetX() / GRID_WIDTH;
+    llGridY = poChar->GetY() / GRID_WIDTH;
 
-    llGridX = poRole->GetX() / GRID_WIDTH;
-    llGridY = poRole->GetY() / GRID_WIDTH;
-
-    poTargetChar = CGameWorld::GetInstance().FindValidCharacter(poRole->GetClientUploadTargetID());
+    poTargetChar = CGameWorld::GetInstance().FindValidCharacter(targetID);
     PROCESS_SUCCESS(poTargetChar == NULL);
 
     if (nParam1 != 0)
@@ -8191,11 +8203,20 @@ INT32 ModifierChar_222(void* poTarget, BOOL bIsRollingBack, INT32 nParam1, INT32
     spell = poChar->GetPendingSpell();
     LOG_PROCESS_ERROR(spell);
 
-    LOG_PROCESS_ERROR(poChar->GetObjType() == otRole);
-
-    poRole = static_cast<CRole*>(poChar);
-
-    poTargetChar = CGameWorld::GetInstance().FindValidCharacter(poRole->GetClientUploadTargetID());
+    if (poChar->GetObjType() == otNpc && cqyh::wolong::IsHuman(static_cast<CNpc*>(poChar)))
+    {
+        // Humanoids have an AI target instead of a client selection.
+        poTargetChar = CGameWorld::GetInstance().FindValidCharacter(cqyh::wolong::Target(poChar->GetObjID()));
+        if (!poTargetChar || poTargetChar->GetScene()!=poChar->GetScene() ||
+            poTargetChar->IsDead() || !poChar->CanAttack(poTargetChar))
+            return mrcFalse;
+    }
+    else
+    {
+        LOG_PROCESS_ERROR(poChar->GetObjType() == otRole);
+        poRole = static_cast<CRole*>(poChar);
+        poTargetChar = CGameWorld::GetInstance().FindValidCharacter(poRole->GetClientUploadTargetID());
+    }
     PROCESS_SUCCESS(poTargetChar == NULL);
 
     spell->GetScanner().LockTarget(poTargetChar);
@@ -8294,6 +8315,11 @@ INT32 ModifierChar_226(void* poTarget, BOOL bIsRollingBack, INT32 nParam1, INT32
 
     LOG_PROCESS_ERROR(!bIsRollingBack);
 
+    if(poChar->GetObjType()==otNpc && cqyh::wolong::IsHuman(static_cast<CNpc*>(poChar))){
+        auto* actor=static_cast<CNpc*>(poChar);
+        auto* skill=cqyh::wolong::Known(actor,cqyh::wolong::models[actor->GetNpcData()->nTemplateID-4200].job,nParam1);
+        return skill && skill->GetRuneSlot()==nParam2?mrcTrue:mrcFalse;
+    }
     poSet = poChar->GetSpellBook().GetSpellSet(nParam1);
     LOG_PROCESS_ERROR(poSet);
 

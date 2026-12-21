@@ -1,4 +1,5 @@
 #include "ws_title_duration_policy.h"
+#include "../ws_wolong_inspect.h"
 #include "ws_weapon_upgrade_points.h"
 #include "ws_equipment_slots.h"
 #include "../../inc/gameworld/ws_holy_policy.h"
@@ -129,7 +130,11 @@ Result PlayerAppearance(const ExternalMessage::G2C_SYNC_ROLE_DATA& d){
     Bytes b(133,0);Put(b,0,64,2);Put(b,2,d.dwRoleID,4);b[7]=d.byClass;b[8]=d.bySex;
     b[9]=d.byHairType;b[10]=d.byHairColor;b[11]=d.byFaceType;
     // Reference writes int32 PK at14 then overwrites bytes15..18 with Unknown4[4] zeros.
-    b[14]=static_cast<std::uint8_t>(d.dwPkValue);b[19]=d.byRefineFx;
+    // Manor appearances need the complete PK field (red begins at 300).
+    // Preserve the existing player layout outside the reserved humanoid IDs.
+    if(cqyh::wolong::HumanId(d.dwRoleID))Put(b,14,d.dwPkValue,4);
+    else b[14]=static_cast<std::uint8_t>(d.dwPkValue);
+    b[19]=d.byRefineFx;
     for(unsigned i=0;i<3;++i)Put(b,20+i*4,static_cast<std::uint32_t>(d.anAvatar[i]),4);
     Put(b,32,static_cast<std::uint32_t>(d.nMaxHp),4);Put(b,36,static_cast<std::uint32_t>(d.nMaxMp),4);
     b[45]=d.byTitleID;Put(b,46,d.dwCreateTime,4);b[50]=d.byStallState;
@@ -622,6 +627,16 @@ Result DecodeInbound(std::span<const std::uint8_t> wire) {
         auto guild=guild_codec::Decode(wire);if(guild.status!=Status::Unsupported)return guild;
         auto achievement=achievement_codec::Decode(wire);if(achievement.status!=Status::Unsupported)return achievement;
         auto social=social_codec::Decode(wire);if(social.status!=Status::Unsupported)return social;
+        // The panel requests public identity *after* reading equipment.
+        // Live manor actors do not have a persistent Manage role record.
+        if((id==515 || id==513) && wire.size()==10 && cqyh::wolong::HumanId(Get32(wire,2))){
+            ExternalMessage::C2G_QUERY_ROLE_DETAIL_DATA query{};
+            query.wMsg=ExternalMessage::c2g_query_role_detail_data;
+            query.dwRoleID=Get32(wire,2);
+            query.dwAttrCRC=cqyh::wolong::IdentityQuery;
+            Bytes b(sizeof(query));std::memcpy(b.data(),&query,sizeof(query));
+            return Good(std::move(b));
+        }
         auto rank=rank_codec::Decode(wire);if(rank.status!=Status::Unsupported)return rank;
         auto team=team_codec::Decode(wire);if(team.status!=Status::Unsupported)return team;
         auto detail=DecodeRoleDetailInbound(wire);if(detail.status!=Status::Unsupported)return detail;

@@ -9,6 +9,14 @@ public sealed class PowerPage : PageBase
     readonly Button start, stop, restart, killAccount, killZone;
     readonly CheckBox cutDisplay = new() { Text = "显示怪物切割伤害", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Ink };
     readonly Label cutStatus = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Muted };
+    readonly ComboBox progress = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 126, Font = Theme.Body };
+    readonly CheckBox talent = SwitchBox("天赋苏醒");
+    readonly CheckBox supreme = SwitchBox("玛法至尊每分钟赠 1 灵符");
+    readonly CheckBox refine = SwitchBox("昊玉属性洗炼");
+    readonly Label switchesHint = new() { Font = Theme.Small, ForeColor = Theme.Muted, AutoSize = true, MaximumSize = new Size(900, 0) };
+
+    static CheckBox SwitchBox(string text) => new() { Text = text, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Ink, Margin = new Padding(14,6,0,0) };
+
     readonly Panel logHead;
     readonly Label logName, logSub;
     readonly RichTextBox log;
@@ -61,6 +69,17 @@ public sealed class PowerPage : PageBase
             catch (Exception e) { MessageBox.Show(this,e.Message,"临时攻城",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
         };
         body.Controls.Add(ButtonRow(siege, cutDisplay, cutStatus));
+        for (int i = 0; i <= 7; i++)
+            progress.Items.Add(i switch { 0 => "0  初始", 7 => "7  全部开放", _ => $"开放至 {i} 级" });
+        body.Controls.Add(ButtonRow(new Label { Text = "开服进度", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Ink, Margin = new Padding(0,6,6,0) },
+            progress, talent, refine, supreme));
+        body.Controls.Add(switchesHint);
+        progress.SelectionChangeCommitted += (_, _) => SetLive(s => s with { Node = progress.SelectedIndex });
+        talent.Click += (_, _) => SetLive(s => s with { Talent = talent.Checked });
+        refine.Click += (_, _) => SetLive(s => s with { Refine = refine.Checked });
+        supreme.Click += (_, _) => SetLive(s => s with { Supreme = supreme.Checked });
+        ReadLive();
+
         cutDisplay.Click += (_, _) => ChangeCutDisplay();
         ReadCutDisplay();
         body.Controls.Add(new Label
@@ -119,6 +138,44 @@ public sealed class PowerPage : PageBase
 
     string DisplayPath => Path.Combine(App.Settings.SettingDir, "ws_monster_cut_display.txt");
 
+    void ReadLive()
+    {
+        if (progress.DroppedDown) return;
+        try
+        {
+            var data = LiveSwitches.Read(App.Settings.RuntimeRoot);
+            progress.SelectedIndex = data.Node;
+            talent.Checked = data.Talent;
+            supreme.Checked = data.Supreme;
+            refine.Checked = data.Refine;
+            progress.Enabled = talent.Enabled = supreme.Enabled = refine.Enabled = true;
+            switchesHint.Text = $"本区公会活动为第 {Math.Clamp(data.Node,1,5)} 档。修改自动保存，进度随心跳同步。天赋仍需完成任务并达到等级。";
+        }
+        catch (Exception e)
+        {
+            progress.Enabled = talent.Enabled = supreme.Enabled = refine.Enabled = false;
+            switchesHint.Text = "读取开关失败 " + e.Message;
+        }
+    }
+
+    void SetLive(Func<LiveSwitches, LiveSwitches> change)
+    {
+        try
+        {
+            var root = App.Settings.RuntimeRoot;
+            var data = change(LiveSwitches.Read(root));
+            data.Save(root);
+            static string Flag(bool enabled) => enabled ? "开" : "关";
+            App.AppendRun($"本区设置已保存  进度 {data.Node}  天赋 {Flag(data.Talent)}  昊玉洗炼 {Flag(data.Refine)}  至尊赠灵符 {Flag(data.Supreme)}");
+        }
+        catch (Exception e)
+        {
+            App.AppendRun("写入开关失败 " + e.Message);
+            MessageBox.Show(this, e.Message, "保存开关失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        ReadLive();
+    }
+
     void ReadCutDisplay()
     {
         try
@@ -155,6 +212,7 @@ public sealed class PowerPage : PageBase
     public override void Bind(RuntimeSnapshot s)
     {
         ReadCutDisplay();
+        ReadLive();
         bool busy = App.Runner.Busy || stoppingZone;
         killZone.Enabled=!stoppingZone;
         title.Text = s.AreaName + " 要启动的服务";

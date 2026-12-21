@@ -1,5 +1,6 @@
 ﻿#include"stdafx.h"
 #include "ws_island_faction.h"
+#include "ws_wolong.h"
 #include "game_world.h"
 #include "ws_quest_reward_bindings.h"
 #include "ws_elite_runtime.h"
@@ -545,6 +546,7 @@ BOOL CGameWorld::MainLoop(void)
         _On1SecMainLoop();
 #ifndef _ROBOT
         cqyh::island_faction::Tick();
+        cqyh::wolong::Tick();
         cqyh::world_boss::TickNotices();
 #endif
     }

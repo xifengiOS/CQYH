@@ -27,6 +27,8 @@ private:
 	TCoolDownMap m_CoolDownMap;
 	TCoolDownMap::iterator m_CoolDownItr;
 
+    // Group 103 has a non-integral duration at 16 FPS. No per-item timers.
+    INT64 m_instantReadyMs = 0;
     BOOL        m_bDisabled;
 };
 

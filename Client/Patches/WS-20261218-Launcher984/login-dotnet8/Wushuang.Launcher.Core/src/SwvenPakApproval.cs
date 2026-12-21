@@ -8,7 +8,7 @@ public static class SwvenPakApproval
 {
     public const string ConfigPath = "MMOGame/Config/00000.pak";
     public const string ReceiptPath = ".launcher-update-state/config-pak.json";
-    public const string SceneSha256 = "C001AB627350C120530401AF509756CB42D3387A7B4CC5470B331C2423870D1A";
+    public const string SceneSha256 = "47EAFCFBEDA759BA75543D851D99985C2E6CD058B52310C95EC27AB4E3EA69B0";
     public sealed record Receipt(int Version, long Length, string Sha256, string SceneSha256) { public Receipt() : this(0, 0L, "", "") { } }
     public static bool IsConfig(string root, string path) =>
         Path.GetFullPath(path).Equals(Path.GetFullPath(Path.Combine(root, ConfigPath)), StringComparison.OrdinalIgnoreCase);

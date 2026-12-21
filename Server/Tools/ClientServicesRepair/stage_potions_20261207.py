@@ -17,7 +17,7 @@ def main():
    row=dict(zip(h,fields));id=int(row['ID']) if row.get('ID','').isdigit() else 0
    if id not in TARGET:continue
    assert row['Name']==TARGET[id],(kind,id,row['Name']);found.add(id)
-   update={'Dur':'1','SelfCoolDown':'1000','GroupCoolDown':'103-1000;'}
+   update={'Dur':'1','SelfCoolDown':'600','GroupCoolDown':'103-600;'}
    for key,value in update.items():fields[h.index(key)]=value
    lines[n]='\t'.join(fields)+('\r\n' if line.endswith('\r\n') else '\n');changes.append({'id':id,'name':row['Name'],'before':{k:row[k] for k in update},'after':update})
   assert found==set(TARGET),(kind,found)

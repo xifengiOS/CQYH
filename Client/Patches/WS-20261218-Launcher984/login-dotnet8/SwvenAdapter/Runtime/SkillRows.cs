@@ -75,3 +75,97 @@ new(3304,38014,"强化妖能化晶","消耗妖能化晶时，为自身增加一�
         Save(string.Join('|',fields));
     }
 }
+
+// The native widget loads gamedir://LocalSkillPreview/rows.txt. Keep the
+// first game unchanged and give a concurrent game a distinct MMOGame parent.
+// No mirroring of player data or of the large archives.
+sealed class SkillLaunchView : IDisposable {
+    public string Root { get; }
+    readonly string game;
+    readonly List<(string Link,string Target)> links=new();
+    readonly List<string> files=new();
+    SkillLaunchView(string path) {
+        Root=path;
+        game=Path.Combine(path,"MMOGame");
+    }
+    public static SkillLaunchView? Open(string original) {
+        var source=Path.Combine(original,"MMOGame");
+        var preview=Path.Combine(source,"LocalSkillPreview");
+        if(!Directory.Exists(preview)||!Directory.EnumerateFiles(preview,"*.lease").Any())return null;
+        var cache=Directory.CreateDirectory(Path.Combine(original,".cqyh"));
+        if(cache.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            throw new IOException("客户端临时目录不能是链接。");
+        var view=new SkillLaunchView(Path.Combine(cache.FullName,"s-"+Guid.NewGuid().ToString("N")));
+        if(Directory.Exists(view.Root))throw new IOException("客户端临时目录冲突。");
+        try {
+            Directory.CreateDirectory(view.game);
+            foreach(var name in new[]{"Binaries","Engine","CQYHData","SDO","LauncherConfigs","Logs"})
+                view.Share(original,view.Root,name);
+            foreach(var dir in Directory.EnumerateDirectories(source)){
+                var name=Path.GetFileName(dir);
+                if(!name.Equals("LocalSkillPreview",StringComparison.OrdinalIgnoreCase))
+                    view.Share(source,view.game,name);
+            }
+            view.LinkDirectories();
+            foreach(var name in new[]{"CliV.ini","LocalVersion.xml","OnlineSupport.txt","zlibwapi.dll","zlibwapid.dll","ZlibWrap.dll"}){
+                var file=Path.Combine(original,name);
+                if(!File.Exists(file))continue;
+                var copy=Path.Combine(view.Root,name);
+                File.Copy(file,copy);
+                view.files.Add(copy);
+            }
+            return view;
+        }catch{
+            view.Dispose();
+            throw;
+        }
+    }
+    void Share(string source,string destination,string name) {
+        var target=Path.Combine(source,name);
+        if(Directory.Exists(target))links.Add((Path.Combine(destination,name),target));
+    }
+    void LinkDirectories() {
+        // Junctions work without developer mode. Pass all paths as data, never script text.
+        var ps=new System.Diagnostics.ProcessStartInfo(
+            Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe")){
+            UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Environment.SystemDirectory
+        };
+        foreach(var option in new[]{"-NoLogo","-NoProfile","-NonInteractive","-Command",
+            "$ErrorActionPreference='Stop'; foreach($pair in (ConvertFrom-Json -InputObject $env:CQYH_SKILL_LINKS)) { "+
+            "Microsoft.PowerShell.Management\\New-Item -ItemType Junction -Path $pair.Link -Target ([System.Management.Automation.WildcardPattern]::Escape($pair.Target)) | Out-Null }"})
+            ps.ArgumentList.Add(option);
+        ps.Environment["CQYH_SKILL_LINKS"]=System.Text.Json.JsonSerializer.Serialize(links.Select(x=>new{x.Link,x.Target}));
+        using var job=System.Diagnostics.Process.Start(ps)??throw new IOException("无法初始化双开技能目录。");
+        if(!job.WaitForExit(12000)){
+            job.Kill();
+            job.WaitForExit();
+            throw new IOException("初始化双开技能目录超时。");
+        }
+        if(job.ExitCode!=0||links.Any(x=>!Matches(x.Link,x.Target)))
+            throw new IOException("双开技能目录校验失败，请检查客户端所在磁盘是否支持目录联接。");
+    }
+    static bool Matches(string link,string target) {
+        var dir=new DirectoryInfo(link);
+        return dir.Exists && dir.Attributes.HasFlag(FileAttributes.ReparsePoint)
+            && string.Equals(dir.ResolveLinkTarget(false)?.FullName,Path.GetFullPath(target),StringComparison.OrdinalIgnoreCase);
+    }
+    public void Dispose(){
+        // Unlink only mount points we created. Never recurse into shared resources.
+        if(!Directory.Exists(Root)||File.GetAttributes(Root).HasFlag(FileAttributes.ReparsePoint))return;
+        if(Directory.Exists(game)&&File.GetAttributes(game).HasFlag(FileAttributes.ReparsePoint))return;
+        foreach(var (link,target) in links)
+            TryClean(()=>{if(Matches(link,target))Directory.Delete(link,false);});
+        foreach(var file in files)TryClean(()=>File.Delete(file));
+        var preview=Path.Combine(game,"LocalSkillPreview");
+        TryClean(()=>{
+            if(!Directory.Exists(preview)||File.GetAttributes(preview).HasFlag(FileAttributes.ReparsePoint))return;
+            File.Delete(Path.Combine(preview,"rows.txt"));
+            Directory.Delete(preview,false);
+        });
+        TryClean(()=>Directory.Delete(game,false));
+        TryClean(()=>Directory.Delete(Root,false));
+    }
+    static void TryClean(Action action){
+        try{action();}catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
+    }
+}

@@ -1,4 +1,7 @@
 #include "stdafx.h"
+#include "ws_wolong.h"
+#include "ws_wolong_rewards.h"
+#include "npc.h"
 #include "ws_daygate.h"
 #include "equipment_extra.h"
 #include "ws_wushuang_materials.h"
@@ -101,13 +104,40 @@ Exit0:
     return FALSE;
 }
 
+// Both ordinary rolls and guaranteed stacks use the native protected drop lifecycle.
+static CDrop* NewProtectedDrop(DropContent& drop_content)
+{
+    CDrop* pResult = nullptr;
+    INT32 nRetCode = 0;
+    pResult = CGameWorld::GetInstance().NewDrop(0);
+	LOG_PROCESS_ERROR(pResult);
+
+    nRetCode = pResult->Init(CGameWorld::GetInstance().GetDropID(pResult), drop_content, CDrop::DS_PROTECT);
+	LOG_PROCESS_ERROR(nRetCode);
+
+	return pResult;
+Exit0:
+	if (pResult)
+	{
+		pResult->UnInit();
+		CGameWorld::GetInstance().DelDrop(pResult);
+	}
+    else if (drop_content.m_type == DropContent::DROP_ITEM && drop_content.m_item)
+	{
+        BOOL bItemRet = CItemMgr::GetInstance().DestroyItem(drop_content.m_item);
+        LOG_CHECK_ERROR(bItemRet);
+	}
+
+	return NULL;
+}
+
 BOOL CDropGenerator::GenerateDrops(INT32 nServerGroup, const DROP_CHANCE_DATA chances[], INT32 chance_count,
     CScene* scene, INT64 llX, INT64 llY, INT64 llZ,
     UINT32 ownerid, UINT32 srcid, INT32 srclevel,
     BOOL bUniqueOrBoss, BOOL bBigDrop, cqyh::boss_rewards::Drops* report)
 {
     INT32 nRetCode = 0;
-    CDrop* drops[MAX_NPC_DROP_CHANCE];
+    CDrop* drops[MAX_NPC_DROP_CHANCE + cqyh::wolong::MaxDrops + std::size(cqyh::boss_rewards::Guaranteed)];
     INT32 drop_count = 0;
     BOOL bRet = FALSE;
     CCharacter* pChar = CGameWorld::GetInstance().FindValidCharacter(ownerid);
@@ -126,7 +156,7 @@ BOOL CDropGenerator::GenerateDrops(INT32 nServerGroup, const DROP_CHANCE_DATA ch
     bool luckyDrop = false; int refineDropPct=0;
     const static INT64 llMaxLootDistance = (g_GWConfig.nLootDistance * POINT_PER_CM) * (g_GWConfig.nLootDistance * POINT_PER_CM);
 
-    LOG_PROCESS_ERROR(chances);
+    LOG_PROCESS_ERROR(chances || (report && chance_count==0));
     LOG_PROCESS_ERROR(scene);
     LOG_PROCESS_ERROR(chance_count <= MAX_NPC_DROP_CHANCE);
 
@@ -271,6 +301,37 @@ BOOL CDropGenerator::GenerateDrops(INT32 nServerGroup, const DROP_CHANCE_DATA ch
             break;
     }
 
+    if (ownerid && scene && scene->GetSceneTempID()==140) {
+        auto* npc=CGameWorld::GetInstance().FindNpc(srcid);
+        if(cqyh::wolong::IsHuman(npc) && npc->GetScene()==scene){
+            cqyh::wolong::Rewards(npc->GetNpcData()->nTemplateID-4200,[](int bound){return g_Random(bound);},[&](int id,int count){
+                DropContent content{};
+                if(id){
+                    content.m_type=DropContent::DROP_ITEM;
+                    content.m_item=CItemMgr::GetInstance().GenerateItem(id,count);
+                    if(!content.m_item)return;
+                }else{
+                    content.m_type=DropContent::DROP_MONEY;
+                    content.m_money.moneytype=MONEYTYPE_02;
+                    content.m_money.count=count;
+                }
+                if(auto* extra=NewProtectedDrop(content))drops[drop_count++]=extra;
+            });
+        }
+    }
+    // Only a qualifying world-boss kill supplies this report. Roll once per death
+    // outside the big-drop loop, without reducing ordinary slots or changing their rates.
+    if(report) {
+        for(const auto& spec:cqyh::boss_rewards::Guaranteed) {
+            DropContent content{};
+            content.m_type=DropContent::DROP_ITEM;
+            const int count=1+g_Random(spec.maximum);
+            content.m_item=CItemMgr::GetInstance().GenerateItem(spec.item,count);
+            auto* guaranteed=content.m_item ? NewProtectedDrop(content) : nullptr;
+            if(guaranteed) drops[drop_count++]=guaranteed;
+            else INF("[WorldBoss] guaranteed drop failed npc=%u item=%d count=%d",srcid,spec.item,count);
+        }
+    }
     if (drop_count > 0)
     {
         for (INT32 i = 0; i < drop_count; i++)
@@ -474,34 +535,15 @@ void CDropGenerator::ToggleGlobalDropMax()
 
 CDrop* CDropGenerator::_GenerateOneDrop(INT32 nServerGroup, const DROP_CHANCE_DATA* pcDropChance, INT32 nModifiedRate)
 {
-	CDrop* pResult = NULL;
+
 	INT32 nRetCode = 0;
     DropContent drop_content;
     memset(&drop_content, 0, sizeof(drop_content));
 
     nRetCode = GenerateDropContentFromDropChanceData(nServerGroup, pcDropChance, drop_content, nModifiedRate);
-	PROCESS_ERROR(nRetCode);
+	if(!nRetCode)return nullptr;
 
-	pResult = CGameWorld::GetInstance().NewDrop(0);
-	LOG_PROCESS_ERROR(pResult);
-
-    nRetCode = pResult->Init(CGameWorld::GetInstance().GetDropID(pResult), drop_content, CDrop::DS_PROTECT);
-	LOG_PROCESS_ERROR(nRetCode);
-
-	return pResult;
-Exit0:
-	if (pResult)
-	{
-		pResult->UnInit();
-		CGameWorld::GetInstance().DelDrop(pResult);
-	}
-    else if (drop_content.m_type == DropContent::DROP_ITEM && drop_content.m_item)
-	{
-        BOOL bItemRet = CItemMgr::GetInstance().DestroyItem(drop_content.m_item);
-        LOG_CHECK_ERROR(bItemRet);
-	}
-
-	return NULL;
+	return NewProtectedDrop(drop_content);
 }
 
 // Check drop limit

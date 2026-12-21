@@ -27,6 +27,8 @@ public:
 	INT32 GetDelayFrm(CSceneObject* poFromObj, CSceneObject* poTargetObj);
 
 	void ResetTimeParam(void);
+	bool IsEmptyCast() const { return m_emptyCast; }
+	void MarkEmptyCast() { m_emptyCast = true; }
 	BOOL IsInstantDismount(void) const { return m_bInstantDismount; }
 
 	inline INT32 GetBulletAttack(void);
@@ -120,6 +122,7 @@ protected:
 	BOOL m_bBreakMark;
 	BOOL m_bSelfCanceled;
 	BOOL m_bInstantDismount;
+	bool m_emptyCast = false;
 
 	INT32 m_nExCastFrm[MAX_EX_CAST];
 

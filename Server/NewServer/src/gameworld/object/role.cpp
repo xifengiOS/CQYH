@@ -3,6 +3,9 @@ class CScene;
 extern bool WsTemporarySabac(const CScene*);
 #include "ws_pose_event.h"
 #include "ws_daygate.h"
+#include "ws_xiangmo.h"
+#include "ws_wolong.h"
+#include "../../ws_realm_switches.h"
 #include "ws_awakening.h"
 #include <algorithm>
 #include "ws_wushuang_runtime.h"
@@ -56,6 +59,7 @@ namespace { thread_local bool g_mountLearnQuiet=false; }
 #include "spell.h"
 #include "physical_attack_cadence.h"
 #include "warrior_attack_trace.h"
+#include "ws_magic_rejection.h"
 #include "rune_data.h"
 #include "script_mgr.h"
 #include "level_data.h"
@@ -658,6 +662,8 @@ BOOL CRole::UnInit(void)
     cqyh::appearance::Forget(this);
     cqyh::sorcerer_summon::ForgetOwner(this);
     cqyh::rogue_guard::ForgetOwner(this);
+    cqyh::xiangmo::Forget(this);
+    cqyh::wolong::Cancel(this);
     cqyh::daygate::Forget(this);
     cqyh::rogue_blink::Forget(this);
     cqyh::mount::Forget(this);
@@ -2237,6 +2243,7 @@ Exit0:
 
 #include "ws_bairi.inc"
 #include "ws_guild_services.inc"
+#include "ws_xiangmo.inc"
 BOOL CRole::Interact(CNpc* poNpc)
 {
 #ifndef _ROBOT
@@ -2300,6 +2307,12 @@ BOOL CRole::Interact(CNpc* poNpc)
         return CCliMessageHandler::GetInstance().DoOpenDialog(this,m_dwInteractNpcID,
             reinterpret_cast<const char*>(u8"七大职业的觉醒技能书都在这里，每本5000万金币。学会任意一门觉醒技能，即可开启觉醒面板。<#UI:Shop>购买觉醒技能书<#UI/>"));
     }
+    if(cqyh::xiangmo::Handles(this,poNpc)){
+        if(CanInteract(poNpc)!=errSuccess)return FALSE;
+        memset(&m_InteractCtx,0,sizeof(m_InteractCtx));
+        m_dwInteractNpcID=poNpc->GetObjID();m_nInteractOption=0;poNpc->Stand(FALSE);
+        return cqyh::xiangmo::Talk(this,poNpc,0)==errSuccess;
+    }
     if(cqyh::daygate::Handles(this,poNpc)){
         memset(&m_InteractCtx,0,sizeof(m_InteractCtx));m_dwInteractNpcID=poNpc->GetObjID();
         m_nInteractOption=0;poNpc->Stand(FALSE);
@@ -2317,6 +2330,8 @@ BOOL CRole::Interact(CNpc* poNpc)
     }
     if(poNpc->GetNpcData()&&poNpc->GetNpcData()->nTemplateID==6600){
         memset(&m_InteractCtx,0,sizeof(m_InteractCtx));m_dwInteractNpcID=poNpc->GetObjID();m_nInteractOption=0;poNpc->Stand(FALSE);
+        if(!cqyh::realm::Current().refine)
+            return CCliMessageHandler::GetInstance().DoOpenDialog(this,poNpc->GetObjID(),reinterpret_cast<const char*>(u8"<#Dft>本区暂未开启属性洗炼。<#UI:ArmorLvUpCnsm>提炼装备<#UI/><#INS:S105>关于洗炼<#INS/><#SO:874000>按背包格提炼装备<#SO/><#SO:874560>兑换洗练材料<#SO/>"));
         return CCliMessageHandler::GetInstance().DoOpenDialog(this,poNpc->GetObjID(),reinterpret_cast<const char*>(u8"<#Dft>你好勇士，我这里提供祖玛及更高档装备的极品属性洗炼，每次洗炼消耗材料和金币，最多锁定两条。十分钟内点击确认替换并确定才会写入装备，离线或切换地图会失效。<#UI:EquipTopGradeAttrRefine>属性洗炼<#UI/><#UI:ArmorLvUpCnsm>提炼装备<#UI/><#INS:S105>关于洗炼<#INS/><#SO:874000>按背包格提炼装备<#SO/><#SO:874560>兑换洗练材料<#SO/>"));
     }
     if(cqyh::wushuang_npc::Handles(this,poNpc)){
@@ -2428,6 +2443,10 @@ INT32 CRole::SelectOption(INT32 nOption)
         return cqyh::bairi::Talk(this,CGameWorld::GetInstance().FindNpc(GetInteractNpc()),nOption);
     if(nOption>874000 && nOption<874100)
         return cqyh::bairi::Talk(this,CGameWorld::GetInstance().FindNpc(GetInteractNpc()),nOption-874000);
+    if(nOption==891140)
+        return cqyh::wolong::Transfer(this,CGameWorld::GetInstance().FindNpc(GetInteractNpc()))?errSuccess:errNpcNotFound;
+    if(nOption>=891101 && nOption<=891108)
+        return cqyh::xiangmo::Talk(this,CGameWorld::GetInstance().FindNpc(GetInteractNpc()),nOption);
     if(nOption>=840101&&nOption<=840105)
         return cqyh::daygate::Talk(this,CGameWorld::GetInstance().FindNpc(GetInteractNpc()),nOption);
     if(nOption>=860000&&nOption<870000){
@@ -4414,7 +4433,10 @@ BOOL CRole::CastCachedSpell(void)
     // The cached client request has its own serial. A self/automatic buff may
     // have used the previous one; never replay the attack with that old serial.
     SetSpellSerial(m_SpellCache.m_nSpellSerial);
-    nResult = CastSpell(poSpell, poTarget, m_SpellCache.m_llX, m_SpellCache.m_llY, m_SpellCache.m_llZ);
+    if (cqyh::magic_rejection::LostUnit(this,poSpell,m_SpellCache.m_dwTargetID,poTarget))
+        nResult = CastSpell(poSpell, nullptr, 0, 0, 0);
+    else
+        nResult = CastSpell(poSpell, poTarget, m_SpellCache.m_llX, m_SpellCache.m_llY, m_SpellCache.m_llZ);
     PROCESS_ERROR(nResult == errSuccess);
 
     if (m_poCastingSpell != NULL)
@@ -4447,6 +4469,27 @@ BOOL CRole::_OnCastOver(void)
 #ifndef _ROBOT	
     { const int serial=GetClass()!=clsWarrior?m_nSpellSerial:m_poCastingSpell->GetSpellSerial();
     CCliMessageHandler::GetInstance().DoCastOver(this, m_poCastingSpell->GetID(), serial);
+
+    // Only a completed offensive miss in a safe zone warrants the hint.
+    // Do not reject WS34 or bind the message to the next predicted cast.
+    // A real cast has exactly one natural completion, even under held input.
+    auto* finished = m_poCastingSpell;
+    if ((GetClass()==clsMage || GetClass()==clsTaoist) &&
+        finished->GetCastSerial()>0 && !finished->IsSelfCancened() &&
+        !finished->HasHitTarget() && !finished->GetScanner().GetTargetCount() &&
+        (cqyh::magic_rejection::CanMiss(this,finished) || finished->GetID()==2537))
+    {
+        bool safe = m_pcGrid && m_pcGrid->uPkType==gptSafe;
+        if (!safe && m_poScene)
+        {
+            INT64 x=0,y=0,z=0;
+            finished->GetScanner().GetTargetPt(x,y,z);
+            const ZONE_DATA* zone=nullptr;
+            const GRID_DATA* grid=nullptr;
+            safe = m_poScene->GetLowerGrid(x,y,z+GRID_WIDTH,zone,grid) && grid && grid->uPkType==gptSafe;
+        }
+        if (safe) ErrorCodeNotify(errSpellInValidTargetRelationship,0,0);
+    }
     auto prediction=predictedSwing.find(this);
     if(prediction!=predictedSwing.end()){
         if(prediction->second.serial==serial && prediction->second.actual==m_poCastingSpell->GetID())

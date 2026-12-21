@@ -19,6 +19,17 @@ bool Matches(CRole* role,CNpc* npc){return role&&npc&&npc->GetNpcData()&&npc->Ge
 Session& For(CRole* role,CNpc* npc){const auto now=CGameWorld::GetInstance().GetGameTick();if(sessions.size()>=4096){for(auto i=sessions.begin();i!=sessions.end();)if(now-i->second.touched>300000)i=sessions.erase(i);else ++i;if(sessions.size()>=4096)sessions.erase(sessions.begin());}auto& s=sessions[role->GetObjID()];if(s.owner!=role||s.session!=role->GetSessionID()||s.npc!=npc->GetObjID()){s={};s.owner=role;s.session=role->GetSessionID();s.npc=npc->GetObjID();}s.touched=now;return s;}
 std::string Body(int id,int first=-1,int second=-1){std::string out=Text(String(id));for(int value:{first,second})if(value>=0){const auto at=out.find("`~");if(at!=std::string::npos)out.replace(at,2,std::to_string(value));}const std::string ui=Text(u8"<#UI:OpenUIMergeMelon>合成无相石<#UI/>");if(const auto at=out.find(ui);at!=std::string::npos)out.replace(at,ui.size(),"<#SO:"+std::to_string(MergeOption)+Text(u8">合成无相石<#SO/>"));return out;}
 void Show(CRole* role,CNpc* npc,const std::string& text){CCliMessageHandler::GetInstance().DoOpenDialog(role,npc->GetObjID(),text.c_str());}
+void MergePage(CRole* role,CNpc* npc,const char8_t* feedback=nullptr){
+ auto& state=For(role,npc);
+ state.page=30;
+ state.quote={};
+ std::string body=Text(u8"合成无相石");
+ if(feedback){body+=Text(u8"　");body+=Text(feedback);}
+ body+=Text(u8"<#SO:901110>3个碎裂的无相石和5万金币 →1个完整的无相石<#SO/>"
+               u8"<#SO:901111>3个完整的无相石和15万金币 →1个无瑕的无相石<#SO/>"
+               u8"<#SO:901000>返回<#SO/>");
+ Show(role,npc,body);
+}
 void Notice(CRole* role,CNpc* npc,const char8_t* text){Show(role,npc,std::string(Text(text))+"<#SO:"+std::to_string(RootOption)+Text(u8">返回<#SO/>"));}
 int Tier(CRole* role){int tier=-1;for(int i=0;i<6;++i)if(role->GetWsTalent().State().Get(i).level>0)tier=i;return tier;}
 std::string Root(CRole* role,CNpc* npc){
@@ -33,14 +44,14 @@ void Shop(CRole* role,CNpc* npc,int requested=0){auto& state=For(role,npc);state
  if(state.subpage>0)body+="<#SO:"+std::to_string(PreviousOption)+Text(u8">上一页<#SO/>");if(state.subpage+1<pages)body+="<#SO:"+std::to_string(NextOption)+Text(u8">下一页<#SO/>");
  body+="<#SO:"+std::to_string(RootOption)+Text(u8">返回<#SO/>");Show(role,npc,body);
 }
-void Confirm(CRole* role,CNpc* npc,int item,int count,int gold,int costItem=0,int costCount=0){
+void Confirm(CRole* role,CNpc* npc,int item,int count,int gold,int costItem=0,int costCount=0,int formula=0){
  auto& state=For(role,npc);if(++token>2000000000)token=10000000;
- state.page=20;state.quote={token,item,count,gold,costItem,costCount,CGameWorld::GetInstance().GetGameTick()};
+ state.page=20;state.quote={token,item,count,gold,costItem,costCount,CGameWorld::GetInstance().GetGameTick(),formula};
  const auto* data=GetItemData(item);if(!data){state.quote={};Notice(role,npc,u8"当前物品配置不可用，本次未扣款。");return;}
  std::string body=Text(u8"确认兑换：");body+=Name(item)?Text(Name(item)):data->m_szName;body+=Text(u8" ×")+std::to_string(count)+Text(u8"，消耗");
  if(gold)body+=std::to_string(gold/10000)+Text(u8"万金币");
  if(costCount){if(gold)body+=Text(u8"和");body+=std::to_string(costCount)+Text(u8"个")+(Name(costItem)?Text(Name(costItem)):Text(u8"材料"));}
- body+="<#SO:"+std::to_string(token)+Text(u8">确认兑换<#SO/><#SO:")+std::to_string(RootOption)+Text(u8">取消<#SO/>");Show(role,npc,body);
+ body+="<#SO:"+std::to_string(token)+Text(u8">确认兑换<#SO/><#SO:")+std::to_string(formula?MergeOption:RootOption)+Text(u8">取消<#SO/>");Show(role,npc,body);
 }
 
 // Reserve a distinct slot and allocate the entire output before any payment.
@@ -81,25 +92,39 @@ bool Select(CRole* role,CNpc* npc,int option,int& result){
  if(option==RootOption){Show(role,npc,Root(role,npc));return true;}
  if(role->GetLevel()<30){Notice(role,npc,u8"请达到30级后再来探寻天赋之道。");return true;}
  if(state.quote.token&&option==state.quote.token){const auto quote=state.quote;state.quote={};state.page=0;
+  if(quote.formula){
+   if(CGameWorld::GetInstance().GetGameTick()-quote.issued>60000){
+    MergePage(role,npc,u8"确认已过期，请重新选择。");return true;
+   }
+   result=role->GetItemBag()->Compose(quote.formula);
+   if(result==errSuccess){
+    CCliMessageHandler::GetInstance().DoSaveRole(role,FALSE);
+    MergePage(role,npc,quote.item==140002?u8"合成成功，获得完整的无相石×1。":u8"合成成功，获得无瑕的无相石×1。");
+   }else if(result==errItemNotEnoughMoneytype02)MergePage(role,npc,u8"金币不足。");
+   else if(result==errItemNotEnough)MergePage(role,npc,u8"材料不足。");
+   else if(result==errItemBagFull||result==errItemBagTooHeavy)MergePage(role,npc,u8"包裹空间或负重不足。");
+   else MergePage(role,npc,u8"合成失败，请检查材料、金币和背包。");
+   return true;
+  }
   if(CGameWorld::GetInstance().GetGameTick()-quote.issued>60000){Notice(role,npc,u8"本次兑换确认已过期，请重新选择。");return true;}
   const int day=int((CGameWorld::GetInstance().GetGameTime()+CGameWorld::GetInstance().GetTimeZone())/86400);
   if(quote.item==140006&&role->GetVariable(BoxDayVariable)==day){Notice(role,npc,u8"无相石礼包每日只可兑换1次，请明日再来。");return true;}
-  const int code=quote.formula?role->GetItemBag()->Compose(quote.formula):Exchange(role,quote);result=code;
+  const int code=Exchange(role,quote);result=code;
   if(code==errSuccess){if(quote.item==140006)role->SetVariable(BoxDayVariable,day);CCliMessageHandler::GetInstance().DoSaveRole(role,FALSE);Notice(role,npc,u8"兑换成功！");}
   else if(code==errItemNotEnoughMoneytype02)Notice(role,npc,u8"金币不足，本次没有扣款。");
   else if(code==errItemNotEnough)Notice(role,npc,u8"所需材料不足，本次没有扣除材料。");
   else if(code==errItemBagFull||code==errItemBagTooHeavy)Notice(role,npc,u8"包裹空间或负重不足，本次没有扣款。");
   else Notice(role,npc,u8"当前无法兑换，请检查交易状态、持有上限和物品配置。");return true;
  }
- if(option>=10000000){result=errNpcDialogTimeout;Notice(role,npc,u8"这笔兑换已处理或已失效，请重新选择。");return true;}
+ if(option>=10000000){result=errNpcDialogTimeout;if(state.page==30){MergePage(role,npc,u8"该次合成已处理，请重新选择。");return true;}Notice(role,npc,u8"这笔兑换已处理或已失效，请重新选择。");return true;}
  if(option==ShopOption){Shop(role,npc);return true;}
  if(state.page==10&&(option==PreviousOption||option==NextOption)){Shop(role,npc,state.subpage+(option==NextOption?1:-1));return true;}
  if(state.page==10&&option>=BookOption+state.subpage*PageSize&&option<BookOption+(state.subpage+1)*PageSize&&option<BookOption+int(Books().size())){const auto& book=Books()[option-BookOption];Confirm(role,npc,book.item,1,book.gold);return true;}
  if(state.page==0&&option==1){DailyMenu(role,npc);return true;}
  if(state.page==0&&state.tier>=0&&option==3){const int day=int((CGameWorld::GetInstance().GetGameTime()+CGameWorld::GetInstance().GetTimeZone())/86400);if(role->GetVariable(BoxDayVariable)==day){Show(role,npc,Body(700747,1));return true;}state.page=3;state.quote={};Show(role,npc,Body(700748,20,1));return true;}
  if(state.page==0&&state.tier>=0&&option==4){state.page=4;state.quote={};Show(role,npc,Body(700751,20,0));return true;}
- if(state.page==0&&state.tier>=0&&option==MergeOption){state.page=30;state.quote={};Show(role,npc,Text(u8"合成无相石：<#SO:901110>3个碎裂的无相石和5万金币 →1个完整的无相石<#SO/><#SO:901111>3个完整的无相石和15万金币 →1个无瑕的无相石<#SO/><#SO:901000>返回<#SO/>"));return true;}
- if(state.page==30&&(option==CompoundOption||option==CompoundOption+1)){const int index=option-CompoundOption;Confirm(role,npc,140002+index,1,index?150000:50000,140001+index,3);For(role,npc).quote.formula=90649301+index;return true;}
+ if(option==MergeOption&&state.tier>=0&&(state.page==0||(state.page==20&&state.quote.formula))){MergePage(role,npc);return true;}
+ if(state.page==30&&(option==CompoundOption||option==CompoundOption+1)){const int index=option-CompoundOption;Confirm(role,npc,140002+index,1,index?150000:50000,140001+index,3,90649301+index);return true;}
  if(state.page==3&&option==1){Confirm(role,npc,140006,1,0,90226,20);return true;}
  if(state.page==4&&(option==1||option==2)){Confirm(role,npc,140005,option==1?1:10,0,90226,option==1?20:200);return true;}
  if(state.page==1&&(option==1||option==2)){state.page=option==1?11:12;const int tier=state.tier;Show(role,npc,Body(option==1?(tier==4?700766:700757+tier):(tier==4?700767:700761+tier),0,2));return true;}

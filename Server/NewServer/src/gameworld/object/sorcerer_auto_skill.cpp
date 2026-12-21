@@ -34,6 +34,8 @@ struct State {
     int next{}, expires{}; bool pending{}, automatic{};
     ExternalMessage::C2G_CAST_SPELL_EX manual{};
     std::array<int,16> retry{};
+    UINT32 poisonTarget{};
+    int poisonRetry[2]{};
 };
 auto& states = *new std::map<UINT32,State>;
 bool replaying = false; // All world/handler execution is on the game thread.
@@ -77,16 +79,60 @@ bool TaoPet(CRole* r,int family) {
     }
     return false;
 }
+bool CastAssist(CRole* r,State& s,CSpellSet* set,CSpell* spell,CCharacter* target) {
+    const int serial=r->GetSpellSerial();
+    if(r->CastSpell(spell,target,target->GetX(),target->GetY(),target->GetZ())!=errSuccess)return false;
+    s.automatic=r->IsCasting()!=FALSE;
+    if(auto* cast=r->GetCastingSpell())set->RecordNextSpell(r,cast->GetAttr(satNextSpell),cast->GetResetTimeFrm());
+    // In-flight assists advance the serial in _OnCastOver after sending the completion.
+    if(!s.automatic && r->GetSpellSerial()==serial)r->SetSpellSerial((serial+1)&255);
+    return true;
+}
+// Slot 103: bit 8 enables the standalone assist, bits 13/14 restrict
+// the colour. A battle uses its committed enemy, never a stale UI focus.
+bool TryPoison(CRole* r,State& s,CCharacter* target,unsigned mask,int now) {
+    if(!target||target==r||target->IsDead()||target->GetScene()!=r->GetScene()
+        ||!r->CanAttack(target)||!r->GetSpellBook().GetMainSpell(3004))return false;
+    if(s.poisonTarget!=target->GetObjID()){
+        s.poisonTarget=target->GetObjID();
+        s.poisonRetry[0]=s.poisonRetry[1]=0;
+    }
+    unsigned needed=(mask>>13)&3u;
+    if(!needed)needed=3u;
+    for(unsigned i=0;i<2;++i)if(now<s.poisonRetry[i])needed&=~(1u<<i);
+    for(int type=auetNone;needed&&type<auetTotal;++type){
+        auto* a=target->GetAuraList().BeginAura(type);
+        while((a=target->GetAuraList().NextAura(type,a))!=nullptr){
+            if(a->NeedRemove()||a->GetCasterID()!=r->GetObjID())continue;
+            if(a->GetID()==30041)needed&=~1u; // red
+            if(a->GetID()==30040)needed&=~2u; // green
+        }
+    }
+    for(unsigned i=0;i<2;++i){
+        if(!(needed&(1u<<i)))continue;
+        auto* set=r->GetSpellBook().GetSpellSet(i==0?3004:3400);
+        auto* spell=set&&set->GetLevel()>=0?set->GetSpell():nullptr;
+        if(!spell||spell->GetAttr(satCastType)!=spctActive||!r->IsSpellCooldownReady(spell))continue;
+        s.poisonRetry[i]=now+CONVERT_TIME(1000);
+        if(CastAssist(r,s,set,spell,target)){
+            s.poisonRetry[i]=now+CONVERT_TIME(3000);
+            return true;
+        }
+    }
+    return false;
+}
+bool ReadyForTaoistAssist(CRole* r,int now) {
+    return !r->IsCasting()&&!r->GetPendingSpell()&&!r->HasCachedSpell()&&r->GetMoveState()==CMS_STAND
+        &&r->GetMoveTimer()<=now&&!r->GetFlag().CheckFlag(cfOnMount)&&CGameWorld::GetInstance().CanCast();
+}
 bool TryTaoist(CRole* r,State& s,int now) {
-    // No automatic producer runs inside manual admission or a real action.
-    if(r->IsCasting()||r->GetPendingSpell()||r->HasCachedSpell()||r->GetMoveState()!=CMS_STAND
-        ||r->GetMoveTimer()>now||r->GetFlag().CheckFlag(cfOnMount)||!CGameWorld::GetInstance().CanCast())return false;
+    if(!ReadyForTaoistAssist(r,now))return false;
     const unsigned mask=static_cast<unsigned>(r->GetClientVariable(103));
     // spell, checkbox bit, aura range, missing pet family, normal retry period.
     const int cfg[][6]={{3007,5,30070,30079,0,3000},{3006,6,30060,30069,0,3000},
         {3015,15,30150,30159,0,1000},{3025,9,30250,30257,0,1000},
         {3027,10,30270,30279,0,3000},{3008,7,0,0,1,3000},
-        {3003,7,0,0,2,3000},{3024,3,0,0,3,3000},{3002,4,0,0,0,3000},{3004,8,0,0,0,3000}};
+        {3003,7,0,0,2,3000},{3024,3,0,0,3,3000},{3002,4,0,0,0,3000}};
     for(unsigned i=0;i<sizeof(cfg)/sizeof(cfg[0]);++i) {
         const auto& c=cfg[i];if(!(mask&(1u<<c[1]))||s.retry[i]>now)continue;
         int id=c[0];if(id==3008&&!r->GetSpellBook().GetMainSpell(3008))id=3019;
@@ -102,22 +148,15 @@ bool TryTaoist(CRole* r,State& s,int now) {
                 if(pct<8000&&pct<least){least=pct;target=pet;}
             }
             if(!target)continue;
-        } else if(id==3004) {
-            UINT32 targetID=r->GetFocusID();if(!targetID)targetID=r->GetClientUploadTargetID();
-            target=CGameWorld::GetInstance().FindValidCharacter(targetID);
-            if(!target||target==r||target->IsDead()||target->GetScene()!=r->GetScene()||!r->CanAttack(target))continue;
-            if(TaoBuff(target,3004,30040,30049))continue;
         } else if(c[2]&&TaoBuff(r,id,c[2],c[3]))continue;
         s.retry[i]=now+CONVERT_TIME(1000); // failures are throttled, never sent as red error spam
-        const int serial=r->GetSpellSerial();
-        const int result=r->CastSpell(spell,target,target->GetX(),target->GetY(),target->GetZ());
-        if(result!=errSuccess)continue;
-        s.retry[i]=now+CONVERT_TIME(c[5]);s.automatic=r->IsCasting()!=FALSE;
-        if(auto* cast=r->GetCastingSpell())set->RecordNextSpell(r,cast->GetAttr(satNextSpell),cast->GetResetTimeFrm());
-        if(r->GetSpellSerial()==serial)r->SetSpellSerial((serial+1)&255);
+        if(!CastAssist(r,s,set,spell,target))continue;
+        s.retry[i]=now+CONVERT_TIME(c[5]);
         return true;
     }
-    return false;
+    if(!(mask&(1u<<8))||BattleOwnsSelection(r))return false;
+    UINT32 id=r->GetFocusID();if(!id)id=r->GetClientUploadTargetID();
+    return TryPoison(r,s,CGameWorld::GetInstance().FindValidCharacter(id),mask,now);
 }
 bool TryRogue(CRole* r,State& s,int now) {
     if(r->IsCasting()||r->GetPendingSpell()||r->HasCachedSpell()||r->GetMoveState()!=CMS_STAND
@@ -216,6 +255,13 @@ State& Get(CRole* r) {
     }
     return s;
 }
+}
+bool TryBattlePoison(CRole* r,CCharacter* target) {
+    const int now=CGameWorld::GetInstance().GetGameFrame();
+    if(!Valid(r)||r->GetClass()!=clsTaoist||!ReadyForTaoistAssist(r,now))return false;
+    auto& s=Get(r);
+    if(s.pending||s.automatic)return false;
+    return TryPoison(r,s,target,static_cast<unsigned>(r->GetClientVariable(103)),now);
 }
 void Forget(CRole* r) { if(r)states.erase(r->GetObjID()); }
 void Cancel(CRole* r,int spell) {

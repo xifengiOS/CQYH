@@ -2,7 +2,7 @@ namespace guild_events {
 struct Rules {
     int base,lo,hi,node,minute,tide,fee,fruit;
 };
-const Rules& Config(){
+Rules Config(){
     static const auto rules=[]{
         std::ifstream f("commonconfig/setting/ws_guild_events.txt");
         Rules v{};
@@ -11,7 +11,10 @@ const Rules& Config(){
            v.node<1||v.node>5||v.minute<1||v.minute>10000000||v.tide<1||v.tide>10||
            v.fee<1||v.fee>9999||v.fruit<1||v.fruit>10000000)return Rules{};
         return v;
-    }();return rules;
+    }();
+    auto live=rules;
+    if(live.base)live.node=cqyh::realm::GuildTier(cqyh::realm::Current().node);
+    return live;
 }
 int Limit(){return Config().base+(Config().node>=3)+(Config().node>=5);}
 int Count(CRole* r){int v=r->GetVariable(1950);return v/100==CalendarDay()?v%100:0;}

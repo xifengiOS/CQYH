@@ -1234,6 +1234,17 @@ BOOL CSceneFileMgr::_LoadSingleNpc(const SCENE_DATA* pSceneData, CSceneStaticDat
             return FALSE;
         }
     cqyh::excellent_npc::AddConfigured(pSceneData->nSceneID,header,used,m_vecAddSpawnNpcs);
+    // Apply the same exclusions whether or not a scene has extra spawn points.
+    const auto skipSingleSpawn = [pSceneData](const NPC_SINGLE_SPAWN& point) {
+        const int id = point.nNpcTemplateID;
+        if (id == 3380) // Retired giant beast: no initial spawn or respawn.
+        {
+            INF("WS retired single spawn scene=%d point=%d npc=3380", pSceneData->nSceneID, point.nID);
+            return true;
+        }
+        return id <= 0 || ((pSceneData->nSceneID == 143 || pSceneData->nSceneID == 147) &&
+            (id == 6160 || id == 6168 || id == 6171));
+    };
     auto addNewNpc = m_vecAddSpawnNpcs.find(pSceneData->nSceneID);
     auto blockNpc = m_mapBlockNpc.find(pSceneData->nSceneID);
     if (addNewNpc!=m_vecAddSpawnNpcs.end())
@@ -1289,11 +1300,7 @@ BOOL CSceneFileMgr::_LoadSingleNpc(const SCENE_DATA* pSceneData, CSceneStaticDat
         {
             NPC_SINGLE_SPAWN& rSingleNpc = pHeader->NpcTable[nIndex];
             NPC_SPAWN_POINT& rPoint = pSceneStaticData->m_pSingleNpcTable[rSingleNpc.nID];
-            // Empty SCN placeholders and retired event envoys are not live spawn points.
-            if (rSingleNpc.nNpcTemplateID <= 0 ||
-                ((pSceneData->nSceneID == 143 || pSceneData->nSceneID == 147) &&
-                 (rSingleNpc.nNpcTemplateID == 6160 || rSingleNpc.nNpcTemplateID == 6168 ||
-                  rSingleNpc.nNpcTemplateID == 6171))) continue;
+            if (skipSingleSpawn(rSingleNpc)) continue;
 
 
             // NPC filtering is unnecessary for custom configuration: unwanted NPCs should not be listed
@@ -1553,11 +1560,7 @@ BOOL CSceneFileMgr::_LoadSingleNpc(const SCENE_DATA* pSceneData, CSceneStaticDat
         {
             NPC_SINGLE_SPAWN& rSingleNpc = pHeader->NpcTable[nIndex];
             NPC_SPAWN_POINT& rPoint = pSceneStaticData->m_pSingleNpcTable[rSingleNpc.nID];
-            // Empty SCN placeholders and retired event envoys are not live spawn points.
-            if (rSingleNpc.nNpcTemplateID <= 0 ||
-                ((pSceneData->nSceneID == 143 || pSceneData->nSceneID == 147) &&
-                 (rSingleNpc.nNpcTemplateID == 6160 || rSingleNpc.nNpcTemplateID == 6168 ||
-                  rSingleNpc.nNpcTemplateID == 6171))) continue;
+            if (skipSingleSpawn(rSingleNpc)) continue;
 
 
             // Some NPCs are blocked

@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "ws_wolong.h"
+#include "npc.h"
 #include "ws_wushuang_runtime.h"
 #include "ws_legend.h"
 #include "ws_dragon_effects.h"
@@ -3125,6 +3127,8 @@ INT32 ModifierBullet_098(void* poTarget, BOOL bIsRollingBack, INT32 nParam1, INT
     caster = CGameWorld::GetInstance().FindValidCharacter(poBullet->GetCasterID());
     LOG_PROCESS_ERROR(caster);
 
+    // This node only grants player proficiency. NPC attacks have no player spell points.
+    if(caster->GetObjType()==otNpc && cqyh::wolong::IsHuman(static_cast<CNpc*>(caster)))return mrcTrue;
     LOG_PROCESS_ERROR(caster->GetObjType() == otRole);
 
     poRole = static_cast<CRole*>(caster);

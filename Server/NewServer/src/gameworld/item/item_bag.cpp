@@ -628,6 +628,30 @@ INT32 CItemBag::UseItem(UINT8 conslot, UINT8 itemslot)
         LOG_PROCESS_ERROR_RET_CODE(item->m_pTemplate->m_byUseInArena, errItemCannotUseInArena);
     }
 
+    if(item->m_pTemplate->m_nTemplateID==cqyh::boss_rewards::WeaponEssenceBox) {
+        if(!IsGeneralBag(conslot) || item->m_pTemplate->m_byDurType!=DURTYPE_STACK ||
+           item->m_iteminfo.m_nCurDur<=0 || m_pOwner->GetState()!=rsPlaying || m_pOwner->IsLoading())
+            return errItemCannotUse;
+        constexpr auto materials=cqyh::catalog_bundles::WeaponForClass(1).templates;
+        const int job=m_pOwner->GetClass();
+        if(job<0 || job>=static_cast<int>(materials.size()))return errItemUnsatisfied;
+        const int count=1+g_Random(10);
+        const int result=AddItem(materials[job],count,ITEMLOG_PACKAGE,cqyh::boss_rewards::WeaponEssenceBox,FALSE);
+        if(result!=errSuccess)return result;
+        _OnUseItemSuccess(conslot,itemslot,item);
+        return errSuccess;
+    }
+    if(item->m_pTemplate->m_nTemplateID==cqyh::boss_rewards::CharmBox) {
+        if(!IsGeneralBag(conslot) || item->m_pTemplate->m_byDurType!=DURTYPE_STACK ||
+           item->m_iteminfo.m_nCurDur<=0 || m_pOwner->GetState()!=rsPlaying || m_pOwner->IsLoading())
+            return errItemCannotUse;
+        const int count=1+g_Random(5);
+        const int result=AddItem(cqyh::boss_rewards::Charm,count,ITEMLOG_PACKAGE,cqyh::boss_rewards::CharmBox,FALSE);
+        if(result!=errSuccess)return result;
+        _OnUseItemSuccess(conslot,itemslot,item);
+        return errSuccess;
+    }
+
     // BangYuan bag denominations are displayed in whole ingots. A reduced
     // or capped AddMoney can return success, so preflight the full amount.
     if(const int credit=cqyh::boss_rewards::BagCredit(item->m_pTemplate->m_nTemplateID)) {
@@ -4997,19 +5021,43 @@ INT32 CItemBag::ExchangeBichengItem(INT32 option)
     auto* npc=CGameWorld::GetInstance().FindNpc(m_pOwner->GetInteractNpc());
     if(!npc||!npc->GetNpcData()||npc->GetNpcData()->nTemplateID!=6192)return errNpcNotFound;
     int result=m_pOwner->CanInteract(npc);if(result!=errSuccess)return result;
-    if(GetItemCount(recipe.material,FALSE)<100)return errItemNotEnough;
+    if(GetItemCount(recipe.material,FALSE)<recipe.count)return errItemNotEnough;
     if(GetFreeSlots(CONSLOT_DEFAULT)<1)return errItemBagFull;
+    Item* previous=nullptr;
+    if(recipe.previous){
+        // Never select an equipped item, a bank item or a different class/slot.
+        for(const auto& entry:m_cons[CONSLOT_DEFAULT]){
+            Item* candidate=entry.second;
+            if(entry.first>=m_con_sizes[CONSLOT_DEFAULT] || !candidate ||
+               candidate->m_iteminfo.m_nTemplateID!=recipe.previous ||
+               !cqyh::bicheng::Plain(candidate->m_iteminfo))continue;
+            previous=candidate;
+            break;
+        }
+        if(!previous)return errItemNotFound;
+    }
     Item* reward=CItemMgr::GetInstance().GenerateItem(recipe.reward,1);
     if(!reward)return errItemUnknown;
-    // Delivery can fail; do it before consuming any currency/material.
+    if(previous && previous->m_iteminfo.m_byBindType==BINDTYPE_BINDED)
+        reward->m_iteminfo.m_byBindType=BINDTYPE_BINDED;
     result=AddItem(reward,ITEMLOG_SCRIPT,6192);
     if(result!=errSuccess){CItemMgr::GetInstance().DestroyItem(reward);return result;}
-    // Count was checked above and the world thread cannot interleave another request.
-    result=DeleteItemId(recipe.material,100,ITEMLOG_SCRIPT,FALSE,6192);
+    // All three operations run in one world-thread turn. Consume the exact source slot last.
+    result=DeleteItemId(recipe.material,recipe.count,ITEMLOG_SCRIPT,FALSE,6192);
+    if(result==errSuccess && previous){
+        result=DeleteItemPos(CONSLOT_DEFAULT,previous->m_iteminfo.m_byItemSlot,1,ITEMLOG_SCRIPT,6192);
+        if(result!=errSuccess){
+            const int refund=AddItem(recipe.material,recipe.count,ITEMLOG_SCRIPT,6192,FALSE);
+            LOG_CHECK_ERROR(refund==errSuccess);
+        }
+    }
     if(result!=errSuccess){
-        DeleteItemPos(reward->m_iteminfo.m_byConSlot,reward->m_iteminfo.m_byItemSlot,1,ITEMLOG_SCRIPT,6192);
+        const int undo=DeleteItemPos(reward->m_iteminfo.m_byConSlot,reward->m_iteminfo.m_byItemSlot,1,ITEMLOG_SCRIPT,6192);
+        LOG_CHECK_ERROR(undo==errSuccess);
         return result;
     }
+    INF("Bicheng exchange role=%u option=%d previous=%d material=%d count=%d reward=%d",
+        m_pOwner->GetObjID(),option,recipe.previous,recipe.material,recipe.count,recipe.reward);
     return errSuccess;
 }
 
@@ -7821,20 +7869,34 @@ bool Select(CRole* r,int op){
     auto reply=[&](std::string s){handler.DoOpenDialog(r,npc->GetObjID(),(std::string("<#Dft>")+s).c_str());};
     auto* bag=r->GetItemBag();UINT8 sizes[CONSLOT_COUNT]{};bag->GetContainerSizes(sizes);
     int size=sizes[CONSLOT_DEFAULT];auto now=CGameWorld::GetInstance().GetGameTime();
-    if(op>=874560 && op<=874563){
+    if(op>=874560 && op<=874564){
         if(npc->GetNpcData()->nTemplateID!=6600)return true;
         quotes.erase(r->GetObjID());
-        auto page=[&](const char* message){
-            reply(std::string(message)+text(u8"<br>请选择洗练材料，每次兑换 1 个。<#SO:874561>臻淬精华  100万金币<#SO/><#SO:874562>臻淬明珠  200万金币<#SO/><#SO:874563>臻淬宝玉  300万金币<#SO/>"));
+        // Keep existing option IDs stable even when inserting a new price tier.
+        struct Offer { int option, item, goldWan; const char8_t* name; };
+        static constexpr Offer offers[]={
+            {874561,111140,100,u8"臻淬精华"},
+            {874564,111141,150,u8"中级臻淬精华"},
+            {874562,111143,200,u8"臻淬明珠"},
+            {874563,111144,300,u8"臻淬宝玉"}
+        };
+        auto page=[&](std::string message){
+            message+=text(u8"<br>请选择洗练材料，每次兑换 1 个。");
+            for(const auto& offer:offers)
+                message+="<#SO:"+std::to_string(offer.option)+">"+text(offer.name)+"  "+
+                    std::to_string(offer.goldWan)+text(u8"万金币<#SO/>");
+            reply(message);
             return true;
         };
         if(op==874560)return page(text(u8"兑换洗练材料"));
-        const int ids[]={111140,111143,111144};
-        const int index=op-874561, price=(index+1)*1000000;
+        const Offer* selected=nullptr;
+        for(const auto& offer:offers)if(offer.option==op){selected=&offer;break;}
+        if(!selected)return true;
+        const int price=selected->goldWan*10000;
         if(bag->GetMoney(MONEYTYPE_02,TRUE)<price)return page(text(u8"金币不足"));
         if(bag->SubMoney(MONEYTYPE_02,price,MONEYLOG_BUY_ITEM,npc->GetObjID())!=errSuccess)
             return page(text(u8"扣款失败，未兑换。"));
-        if(bag->AddItem(ids[index],1,ITEMLOG_SHOP,0,FALSE)!=errSuccess){
+        if(bag->AddItem(selected->item,1,ITEMLOG_SHOP,0,FALSE)!=errSuccess){
             const int refund=bag->AddMoney(MONEYTYPE_02,price,MONEYLOG_BUY_ITEM,npc->GetObjID());
             if(refund!=errSuccess){
                 INF("refine_exchange_refund_failed role=%u price=%d",r->GetObjID(),price);
@@ -7843,9 +7905,8 @@ bool Select(CRole* r,int op){
             return page(text(u8"兑换失败，金币已退回，请检查背包空间和负重。"));
         }
         handler.DoSaveRole(r,FALSE);
-        INF("refine_exchange role=%u item=%d price=%d",r->GetObjID(),ids[index],price);
-        const char* messages[]={text(u8"兑换成功，获得臻淬精华 ×1"),text(u8"兑换成功，获得臻淬明珠 ×1"),text(u8"兑换成功，获得臻淬宝玉 ×1")};
-        return page(messages[index]);
+        INF("refine_exchange role=%u item=%d price=%d",r->GetObjID(),selected->item,price);
+        return page(std::string(text(u8"兑换成功，获得"))+text(selected->name)+text(u8" ×1"));
     }
     if(op>=874600 && op<=874998)return true; // Retired dialog actions.
     if(op<875000){

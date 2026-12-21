@@ -1,5 +1,7 @@
 #include "stdafx.h"
+#include "ws_wolong.h"
 #include "ws_daygate.h"
+#include "ws_xiangmo.h"
 #include "ws_siege_once.h"
 #include "item_data.h"
 #include <map>
@@ -266,6 +268,10 @@ BOOL CScene::_LoadNpc(void)
     CNpc* poNpc = NULL;
 
     LOG_PROCESS_ERROR(m_poStaticData);
+
+    // MirAct42 still contains seven legacy town NPCs. Manor combatants
+    // are created separately by wolong::Tick, never by this static list.
+    if (m_nSceneTempID == 140) return TRUE;
 
     LOG_PROCESS_ERROR(m_poStaticData->GetSingleNpcCount() >= 0
         && m_poStaticData->GetSingleNpcCount() <= MAX_SINGLE_NPC_COUNT);
@@ -1291,6 +1297,8 @@ BOOL CScene::AddRole(CRole* poRole, INT32 nAppearType)
     cqyh::chapter_npc::ForestRoleEntered(poRole, this);
     cqyh::team_pve::RoleEntered(poRole, this);
     cqyh::rift::RoleEntered(poRole, this);
+    cqyh::xiangmo::Enter(poRole,this);
+    cqyh::wolong::Arrive(poRole,this);
     cqyh::daygate::Enter(poRole,this);
 #endif
     return TRUE;
@@ -2238,7 +2246,18 @@ CNpc* CScene::SpawnNpc(INT32 nTemplateID, INT64 llX, INT64 llY, INT64 llZ, INT32
     pNpcData = CDataManager<NPC_DATA>::GetInstance().GetData(nTemplateID);
     LOG_PROCESS_ERROR(pNpcData);
 
-    poNpc = CGameWorld::GetInstance().NewNpc(0);
+    if (m_nSceneTempID==140 && cqyh::wolong::Template(nTemplateID)) {
+        auto& world=CGameWorld::GetInstance();
+        static UINT32 sequence=0;
+        for (int tries=0;tries<65535;++tries) {
+            const UINT32 id=0x08000000u | (sequence=sequence%65535+1);
+            auto* flag=LiveHumanNpcFlag(id);
+            if (*flag || world.FindRole(id) || world.FindNpc(id)) continue;
+            poNpc=world.NewNpc(id);
+            if(poNpc)*flag=true;
+            break;
+        }
+    } else poNpc = CGameWorld::GetInstance().NewNpc(0);
     LOG_PROCESS_ERROR(poNpc);
 
     nRetCode = poNpc->Init(CGameWorld::GetInstance().GetNpcID(poNpc), pcSpawnPoint, dwHostID);

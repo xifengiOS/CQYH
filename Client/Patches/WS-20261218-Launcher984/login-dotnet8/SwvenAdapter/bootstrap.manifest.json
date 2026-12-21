@@ -2,8 +2,8 @@
   "Files": [
     {
       "Path": "runtime/Launcher.exe",
-      "Length": 68478508,
-      "Sha256": "B9B889D72C30A68865DC0015A6678E8BA943202E8D845482C4A910081684CAA1"
+      "Length": 68486700,
+      "Sha256": "161BFE5374253361F4002296767DA1AE7719DD710B45A9BBD5D861C286DDFF02"
     },
     {
       "Path": "runtime/SwvenLoginTrace.dll",
@@ -37,8 +37,8 @@
     },
     {
       "Path": "patches/MMOGame/Config/00000.pak",
-      "Length": 71337801,
-      "Sha256": "7E16526C88F519C3A81C93FB661E664497C467D1F157AF52BE8DBFA4B7D2B3FE"
+      "Length": 86126244,
+      "Sha256": "B0CEF97720D86747CCE375F7FC606C0A55B80E4A727D68236D1AE701131C8599"
     },
     {
       "Path": "patches/mall-default.entry",
@@ -649,6 +649,11 @@
       "Path": "patches/couture/coastfx_set.upk.entry",
       "Length": 171628,
       "Sha256": "8D08B781344F8FCD427671AC47AD4D3FBD8A4FCC7AC7CB6F0A9A87F0FA462CFB"
+    },
+    {
+      "Path": "patches/theme-gift/UI_MsgBall.upk.entry",
+      "Sha256": "262B8F2F7D3EC8FCB38B974A52CF7FA9C927E5CB329A81AC01C04CC22D2BB9C4",
+      "Length": 284937
     }
   ]
 }

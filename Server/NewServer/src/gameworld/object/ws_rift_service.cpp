@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../ws_realm_switches.h"
 #include "activity_reward_data.h"
 #include "spell_bullet.h"
 #include "spell_config.h"

@@ -144,7 +144,10 @@ void CCliMessageHandler::OnPickUpItem(CRole* pRole, const char* pData)
     {
         if(err==errDropFaraway && cqyh::pickup::ShouldResyncPosition(pRole,pMsg->dwDropID))
             DoSyncRolePos(pRole,TRUE);
-        pRole->ErrorCodeNotify(err, pMsg->dwDropID, pMsg->byPickMode);
+        // WS maps the server bag-full value (1793) to a recycling error.
+        constexpr int wsItemNotEnoughBagSpace = 1752;
+        pRole->ErrorCodeNotify(err == errItemBagFull ? wsItemNotEnoughBagSpace : err,
+                               pMsg->dwDropID, pMsg->byPickMode);
     }
 
     return;

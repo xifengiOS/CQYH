@@ -1,4 +1,7 @@
 ﻿#include "stdafx.h"
+#include "ws_wolong.h"
+#include "ws_potion_time.h"
+#include "npc.h"
 #include "../item/ws_equipped_skill.inc"
 #include "ws_pose_event.h"
 #include "ws_wushuang_runtime.h"
@@ -26,6 +29,7 @@
 #include "sorcerer_cond_switch_policy.h"
 #include "sorcerer_spell_policy.h"
 #include "rogue_instant_self.h"
+#include "ws_magic_rejection.h"
 
 #ifndef _ROBOT
 
@@ -50,6 +54,22 @@ void CCliMessageHandler::OnCastSpellEx(CRole* poRole, const char* pData)
     const bool mountedRidingRequest = reinterpret_cast<const C2G_CAST_SPELL_EX*>(pData)->wSpellID == 4587 &&
         (poRole->GetCurrentMountID() != 0 || poRole->GetFlag().CheckFlag(cfOnMount));
     const auto* selfKey=reinterpret_cast<const C2G_CAST_SPELL_EX*>(pData);
+    // A redundant summon must acknowledge only itself. Once it reaches
+    // DeferManual it can evict the player's queued spell during an assist.
+    const int summonID = selfKey->wSpellID;
+    if ((summonID == 3003 || summonID == 3008) && poRole->GetClass() == clsTaoist &&
+        !poRole->IsFreeMode() && !poRole->IsDead() && !poRole->IsLoading() && poRole->GetPetCount() >= 2)
+    {
+        auto* set = poRole->GetSpellBook().GetSpellSet(summonID);
+        auto* spell = set ? set->GetSpell() : nullptr;
+        // Keep alternate summon actions and the complementary third pet available.
+        if (spell && spell->GetAttr(satCasterCheckNode) == (summonID == 3003 ? 18605 : 18606) &&
+            !cqyh::taoist::CanSummonCore(poRole, summonID, 2))
+        {
+            DoCastOver(poRole, summonID, selfKey->bySerial);
+            return;
+        }
+    }
     if((!selfKey->dwTargetID || selfKey->dwTargetID==poRole->GetObjID()) &&
        poRole->QueueMeleeSupport(selfKey->wSpellID,selfKey->bySerial))return;
     if(!mountedRidingRequest && poRole->GetWsPrivilege().QueueBattleSpell(poRole,pData,false))return;
@@ -141,15 +161,6 @@ void CCliMessageHandler::OnCastSpellEx(CRole* poRole, const char* pData)
         goto Exit0;
     }
     LOG_PROCESS_ERROR(poSpell);
-    // The auto-cast request has no separate flag. A satisfied summon request
-    // must settle its own serial before it can interrupt another cast.
-    if(poRole->GetClass()==clsTaoist && !poRole->IsDead() && !poRole->IsLoading() &&
-       ((nRequestSpellID==3003 && poSpell->GetAttr(satCasterCheckNode)==18605) ||
-        (nRequestSpellID==3008 && poSpell->GetAttr(satCasterCheckNode)==18606)) &&
-       poRole->GetPetCount()>=2 && !cqyh::taoist::CanSummonCore(poRole,nRequestSpellID,2)){
-        DoCastOver(poRole,nRequestSpellID,pMsg->bySerial);
-        return;
-    }
     // Reusing Riding while mounted is an exit command, not another mount-up
     // cast. Resolve it before recovery/cache admission so a delayed replay
     // cannot turn an already completed dismount into mounting again.
@@ -178,6 +189,8 @@ void CCliMessageHandler::OnCastSpellEx(CRole* poRole, const char* pData)
             // Warrior and spear replacement swings share their own class's base clock.
             if(poRole->QueueWarriorHeldAttack(poSpell->GetID(),pMsg->bySerial,pMsg->dwTargetID,
                 nTargetX,nTargetY,nTargetZ))return;
+            // Held input must not interrupt the empty cast or replace its serial.
+            if (poCastingSpell->IsEmptyCast() && poCastingSpell->GetID()==poSpell->GetID()) return;
 			PROCESS_ERROR_RET_CODE(poCastingSpell->GetID() != poSpell->GetID(), errSpellCasting);
 
 			INT32 nCancelType = poCastingSpell->GetAttr(satCancelType);
@@ -230,7 +243,10 @@ void CCliMessageHandler::OnCastSpellEx(CRole* poRole, const char* pData)
 
 	poRole->SetSpellSerial(pMsg->bySerial);
 
-	nResult = poRole->CastSpell(poSpell, poTarget, nTargetX, nTargetY, nTargetZ);
+    if (cqyh::magic_rejection::LostUnit(poRole,poSpell,pMsg->dwTargetID,poTarget))
+        nResult = poRole->CastSpell(poSpell, nullptr, 0, 0, 0);
+    else
+        nResult = poRole->CastSpell(poSpell, poTarget, nTargetX, nTargetY, nTargetZ);
 	PROCESS_ERROR(nResult == errSuccess);
 
 	poCastingSpell = poRole->GetCastingSpell();
@@ -1161,6 +1177,10 @@ Exit0:
 
 BOOL CCliMessageHandler::DoCharAuraEffect(CCharacter* poTarget, CAuraInstance* poAura)
 {
+    // Private aura feedback has no session when the target is a humanoid NPC.
+    if (poTarget && poAura && poAura->GetAttr(aatHiddenToClient) && poTarget->GetObjType()==otNpc &&
+        cqyh::wolong::IsHuman(static_cast<CNpc*>(poTarget)))return TRUE;
+
 	INT32 nRetCode = 0;
 	G2C_AURA_EFFECT* pMsg = NULL;
 
@@ -1535,7 +1555,8 @@ BOOL CCliMessageHandler::DoAddCooldown(CRole* poRole, UINT32 dwCooldownID, INT32
 
 	pMsg->wMsg = g2c_add_cooldown;
 	pMsg->dwCooldownID = dwCooldownID;
-	pMsg->dwCooldownValue = nCooldownFrm * 1000 / GAME_FPS;
+	pMsg->dwCooldownValue = cqyh::potion::Precise(dwCooldownID,nCooldownFrm)
+        ? cqyh::potion::DurationMs : nCooldownFrm * 1000 / GAME_FPS;
 
 	nRetCode = m_poNotifier->SendToUser(poRole->GetSessionID(), (PACKET_BUFFER*)pMsg, sizeof(G2C_ADD_COOLDOWN));
 	LOG_PROCESS_ERROR(nRetCode);

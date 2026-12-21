@@ -1,6 +1,9 @@
 #include "stdafx.h"
+#include "ws_wolong.h"
+
 #include "ws_rift_service.h"
 #include "ws_chapter_mechanics.h"
+#include "taoist_skills.h"
 #include "character.h"
 #include "npc.h"
 #include "hero.h"
@@ -424,10 +427,18 @@ BOOL CCharacter::MainLoop(void)
     {
         if (m_poAIProcessor && (llFrm % (GAME_FPS / 4)) == (m_dwObjID % (GAME_FPS / 4))
 #ifndef _ROBOT
+            // TickMoon owns movement and targeting. The generic pet tree
+            // would also wander, chase or follow after the ranged decision.
+            && !(GetObjType()==otNpc && cqyh::taoist::IsMoon(static_cast<CNpc*>(this)))
             && !cqyh::chapter_mechanics::PauseAI(this)
 #endif
         )
         {
+#ifndef _ROBOT
+            if(GetObjType()==otNpc && cqyh::wolong::IsHuman(static_cast<CNpc*>(this))){
+                cqyh::wolong::Think(static_cast<CNpc*>(this));nRetCode=TRUE;
+            }else
+#endif
             nRetCode = m_poAIProcessor->MainLoop();
             LOG_PROCESS_ERROR(nRetCode);
         }

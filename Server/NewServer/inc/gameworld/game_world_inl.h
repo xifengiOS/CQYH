@@ -159,7 +159,10 @@ inline CNpc* CGameWorld::NewNpc(UINT32 dwNpcID)
 
 inline BOOL CGameWorld::DelNpc(CNpc* poNpc)
 {
-	return m_NpcPool.Delete(poNpc);
+	auto flag=LiveHumanNpcFlag(m_NpcPool.GetObjID(poNpc));
+    const auto ok=m_NpcPool.Delete(poNpc);
+    if (ok && flag) *flag=false;
+    return ok;
 }
 
 inline CAIProcessor* CGameWorld::NewAIProcessor(void)

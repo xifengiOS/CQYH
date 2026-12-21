@@ -5,6 +5,10 @@
 #include "ws_privilege_price_policy.h"
 
 namespace cqyh::boss_rewards {
+inline constexpr int Brocade=111005, CharmBox=1510116, Charm=90226;
+inline constexpr int WeaponEssenceBox=1510117;
+struct GuaranteedDrop {int item,maximum;};
+inline constexpr GuaranteedDrop Guaranteed[]={{Brocade,10},{CharmBox,3},{WeaponEssenceBox,5}};
 inline constexpr int BagValue(int id) {
     constexpr int values[]={1,2,3,5,10,50,100,500,1000};
     return id>=1510107 && id<=1510115 ? values[id-1510107] : 0;

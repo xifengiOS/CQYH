@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "npc.h"
+#include "ws_wolong.h"
 #include "spear_skills.h"
 #include "role.h"
 #include "spell_set.h"
@@ -16,6 +18,8 @@ namespace cqyh { namespace spear {
 namespace {
 CSpell* Learned(CCharacter* owner,int id)
 {
+    if(owner && owner->GetObjType()==otNpc)
+        return cqyh::wolong::Known(static_cast<CNpc*>(owner),5,id);
     if(!owner || owner->GetObjType()!=otRole || static_cast<CRole*>(owner)->GetClass()!=clsSpear)return nullptr;
     CSpellSet* set=owner->GetSpellBook().GetSpellSet(id);
     return set && set->GetLevel()>=0?set->GetSpell():nullptr;
@@ -164,7 +168,8 @@ int OnCast(CCharacter* owner,int family)
     const bool fury=owner->GetFirstAura(12060)!=nullptr;
     const bool roaming=owner->GetFirstAura(12061)!=nullptr;
     const bool nextRoaming=fury || (!roaming && family==1606);
-    for(int id:{12060,12061,12062,12063,12064})
+    // The stance pair and their rune effects are not consecutive (no 12062).
+    for(int id:{12060,12061,12063,12064})
         while(CAuraInstance* aura=owner->GetFirstAura(id))owner->RemoveAura(aura,TRUE);
     Add(owner,owner,skill,nextRoaming?12061:12060,7200000);
     if(skill->GetRuneSlot()==2)Add(owner,owner,skill,nextRoaming?12064:12063,7200000);
@@ -236,6 +241,7 @@ CSpell* SelectAttack(CCharacter* owner,CSpell* requested)
 }
 void SyncThrust(CCharacter* owner)
 {
+    if(!owner || owner->GetObjType()!=otRole)return;
     CSpell* skill=Learned(owner,1204);if(!skill || owner->IsLoading())return;
     const int maximum=skill->GetRuneSlot()==1?3:2;int count=0,next=0;
     for(int i=0;i<maximum;++i)
@@ -504,7 +510,7 @@ int OnHit(CBullet* bullet,int family)
     {
         const int attack=bullet->GetSpellID();
         if(attack!=1200 && attack!=1600 && attack!=1601)return mrcFalse;
-        const UINT32 main=static_cast<CRole*>(owner)->GetClientUploadTargetID();
+        const UINT32 main=owner->GetObjType()==otRole?static_cast<CRole*>(owner)->GetClientUploadTargetID():cqyh::wolong::Target(owner->GetObjID());
         if(main && main!=target->GetObjID())return mrcFalse;
         CAuraInstance* state=Owned(owner,12140+rune,owner->GetObjID());
         if(!state)return mrcFalse;

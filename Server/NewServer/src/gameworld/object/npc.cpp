@@ -1,4 +1,7 @@
 #include "stdafx.h"
+#include "ws_wolong.h"
+#include "ws_wolong_models.h"
+
 #include "ws_daygate.h"
 #include "world_boss_notice.h"
 #include "ws_boss_rewards.h"
@@ -167,6 +170,9 @@ BOOL CNpc::SetTemplateData(INT32 nTemplateID)
     for (INT32 i = catBeginExAttr; i < catEndExAttr; i++)
         m_AttrList.SetAttrA(this, i, nTemplateID==350 && i==catMaxHp ? 80000 : m_pNpcPattern->nAttrListA[i]);
 
+#ifndef _ROBOT
+    if(cqyh::wolong::Template(nTemplateID))cqyh::wolong::Setup(this);
+#endif
     m_nCurrentHp = m_AttrList.GetAttr(catMaxHp);
     m_nCurrentMp = m_AttrList.GetAttr(catMaxMp);
 
@@ -761,14 +767,16 @@ BOOL CNpc::Die(INT32 nParam)
         if(npc_drop_data)wsChances.assign(npc_drop_data->DropChanceData,npc_drop_data->DropChanceData+npc_drop_data->nChanceCount);
         DROP_CHANCE_DATA wsExtra{};
         if(cqyh::wushuang_materials::ExtraChance(this,poKiller,nParam,wsExtra)&&wsChances.size()<MAX_NPC_DROP_CHANCE)wsChances.push_back(wsExtra);
-        if (!wsChances.empty())
+        const auto* boss=cqyh::world_boss::Find(m_pNpcData->nTemplateID,m_poScene->GetSceneTempID());
+        const bool announce=boss && poKiller && nParam!=cdrSuicide && nParam!=cdrSilent && nParam!=cdrTimeToDie;
+        const bool manor=poKiller && cqyh::wolong::IsHuman(this) && nParam!=cdrSuicide && nParam!=cdrSilent && nParam!=cdrTimeToDie;
+        if (manor) wsChances.clear();
+        if (!wsChances.empty() || announce || manor)
         {
-            const auto* boss=cqyh::world_boss::Find(m_pNpcData->nTemplateID,m_poScene->GetSceneTempID());
-            const bool announce=boss && poKiller && nParam!=cdrSuicide && nParam!=cdrSilent && nParam!=cdrTimeToDie;
             cqyh::boss_rewards::Drops drops;
             BOOL big_drop = CDropManager::GetInstance().IsBigDrop(m_pNpcData->nTemplateID);
             nRetCode = CDropGenerator::GetInstance().GenerateDrops(m_poScene->GetServerGroup(),
-                wsChances.data(), static_cast<INT32>(wsChances.size()),
+                manor ? &wsExtra : wsChances.data(), static_cast<INT32>(wsChances.size()),
                 m_poScene, m_llX, m_llY, m_llZ,
                 poKiller ? poKiller->GetObjID() : 0,
                 GetObjID(), GetLevel(), GetQuality() >= nqElite, big_drop,announce?&drops:nullptr);
@@ -1078,6 +1086,13 @@ void CNpc::_On1SecMainLoop(void)
 {
     INT32 nRetCode = 0;
 
+#ifndef _ROBOT
+    if(cqyh::wolong::IsHuman(this) && !IsDead() && GetHp()>0){
+        if(cqyh::wolong::IsLord(m_pNpcData->nTemplateID))cqyh::wolong::MaintainGiant(this);
+        const int heal=cqyh::wolong::models[m_pNpcData->nTemplateID-4200].heal;
+        if(heal>0 && GetHp()<GetAttr(catMaxHp))SetHp(GetHp()+heal);
+    }
+#endif
     nRetCode = _NpcLoop();
     LOG_CHECK_ERROR(nRetCode);
 
@@ -1509,6 +1524,21 @@ Exit0:
 
 void CNpc::_Recovery(void)
 {
+#ifndef _ROBOT
+    // Zero HP recovery normally selects the global percentage. Manor actors
+    // receive only the fixed per-second amount in _On1SecMainLoop.
+    if(cqyh::wolong::IsHuman(this)){
+        m_nLastRecoveryFrm=CGameWorld::GetInstance().GetGameFrame();
+        if(m_nMpTap>=GetAttr(catMpRecoveryTap)){
+            const int divisor=GetAttr(catMpRecovery)>0?GetAttr(catMpRecovery):g_GWConfig.nMpRecoveryParam;
+            if(divisor>0)ChangeMp(GetAttr(catMaxMp)/divisor+1);
+            m_nMpTap=0;
+        }
+        m_nHpTap=0;
+        return;
+    }
+#endif
+
     INT32 nHpRecovery = m_AttrList.GetAttr(catHpRecovery);
     INT32 nMpRecovery = m_AttrList.GetAttr(catMpRecovery);
     INT32 nIntervalFrm = CGameWorld::GetInstance().GetGameFrame() - m_nLastRecoveryFrm;
@@ -1640,3 +1670,7 @@ INT32 CNpc::ChangeHp(INT32 nValue, INT32 nReason)
 
     return nRetCode;
 }
+
+#ifndef _ROBOT
+#include "ws_wolong.inc"
+#endif

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../ws_realm_switches.h"
 #include "message_handler.h"
 #include "ws_achievement_conditions.h"
 #include "ws_talent_runtime.h"
@@ -109,7 +110,7 @@ void CWsTalent::Tick(CRole* role){
  Refresh(role);
 }
 bool CWsTalent::Activate(CRole* role,int quest){
- if(!role||quest<2041||quest>2047||!role->GetQuestList().IsQuestCompleted(quest))return false;
+ if(!role||quest<2041||quest>2047||!cqyh::realm::Current().talents||!role->GetQuestList().IsQuestCompleted(quest))return false;
  if(state_.Activate(quest,role->GetLevel())!=Result::Ok)return false;Refresh(role);return true;
 }
 void CWsTalent::RestoreCompletedQuests(CRole* role){

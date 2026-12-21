@@ -1,6 +1,11 @@
 #include "stdafx.h"
+#include "../../ws_realm_switches.h"
 #include "ws_privilege_runtime.h"
 #include "ws_pickup_policy.h"
+#include "ws_boss_rewards.h"
+
+#include "ws_talent_runtime.h"
+#include <unordered_map>
 #include "ws_auto_supply.h"
 #include "ws_appearance_runtime.h"
 #include "ws_privilege_price_policy.h"
@@ -56,6 +61,42 @@ bool WsReadSupremeSettings(cqyh::privilege_price::Settings& settings){
 #include <set>
 
 namespace {
+struct LiveRole {
+    cqyh::realm::OnlineMinute reward;
+    unsigned node=8;
+    int level=-1;
+    bool talents=false;
+    std::uint64_t next=0;
+};
+std::unordered_map<UINT32,LiveRole> liveRoles;
+void CheckLive(CRole* role, bool supreme) {
+    auto& data=liveRoles[role->GetObjID()];
+    const auto now=cqyh::realm::Millis();
+    if(now<data.next)return;
+    data.next=now+250;
+    const auto cfg=cqyh::realm::Current();
+    const auto level=role->GetLevel();
+    if(cfg.talents && (!data.talents || data.level!=level || data.node!=cfg.node)){
+        // Re-evaluate only completed quests. Never charge, complete the quests
+        // or overwrite progress just because the zone changed settings.
+        bool changed=false;
+        for(int quest=2041;quest<=2047;++quest)
+            if(role->GetWsTalent().Activate(role,quest))changed=true;
+        if(changed || data.node!=8) {
+            CCliMessageHandler::GetInstance().DoTalentData(role,TRUE,0);
+            if(changed)CCliMessageHandler::GetInstance().DoSyncRolePow(role,role);
+        }
+    }
+    data.level=level;data.node=cfg.node;data.talents=cfg.talents;
+    if(!data.reward.Ready(cfg.charms&&supreme,now))return;
+    if(role->GetTrade()->IsTrading() || role->GetMoveState()==CMS_STALL)return;
+    auto* bag=role->GetItemBag();
+    const auto result=bag->AddItem(cqyh::boss_rewards::Charm,1,ITEMLOG_CHECKIN_AWARD,0,FALSE);
+    if(result==errSuccess){
+        data.reward.Paid(now);
+        INF("[SupremeMinute] role=%u item=90226 count=1",role->GetObjID());
+    }else data.next=now+2000; // At most one pending award when the bag is full.
+}
 using cqyh::battle::Options;
 constexpr int kMinimumRunningHp=10; // Same threshold as CCharacter::RunTo.
 struct BattleCast {
@@ -588,10 +629,14 @@ int cqyh::pickup::Submit(CRole* role,unsigned id,Source source){
     }
     return result.code;
 }
+bool cqyh::sorcerer_auto::BattleOwnsSelection(CRole* role) {
+    const auto it=battles.find(role->GetObjID());
+    return it!=battles.end() && it->second.owner==role && (it->second.active||it->second.explicitlyEnabled);
+}
 void CWsPrivilege::BattleSync(CRole* role,bool enabled) {
     CCliMessageHandler::GetInstance().DoWsBattleSync(role,enabled);
 }
-void CWsPrivilege::ForgetBattle(CRole* role) {if(role){cqyh::warrior::ForgetAutoBell(role);role->SetCanRun(FALSE);battles.erase(role->GetObjID());damageProtect.erase(role->GetObjID());}}
+void CWsPrivilege::ForgetBattle(CRole* role) {if(role){liveRoles.erase(role->GetObjID());cqyh::warrior::ForgetAutoBell(role);role->SetCanRun(FALSE);battles.erase(role->GetObjID());damageProtect.erase(role->GetObjID());}}
 void CWsPrivilege::RelocateBattle(CRole* role) {
     if(!role)return;auto it=battles.find(role->GetObjID());
     if(it==battles.end()||it->second.owner!=role||!it->second.active)return;
@@ -986,6 +1031,9 @@ void CWsPrivilege::BattleFrame(CRole* role) {
     if(role->GetFlag().CheckFlag(cfOnMount)&&!cqyh::mount::DoesNotRequireDismount(spell->GetID()))role->OffMount();
     // Directional/projectile skills use the same facing update as normal WS casts.
     role->RotateToMirDir8(g_GetMirDirection8(role->GetX()/GRID_WIDTH,role->GetY()/GRID_WIDTH,target->GetX()/GRID_WIDTH,target->GetY()/GRID_WIDTH),0);
+    // Prefer a missing poison to a damage spell, even on the first frame
+    // after acquiring a new enemy. Failed casts must not stall normal combat.
+    if(role->GetClass()==clsTaoist && cqyh::sorcerer_auto::TryBattlePoison(role,target))return;
     const int serial=role->GetSpellSerial();
     int result=role->CastSpell(spell,target,target->GetX(),target->GetY(),target->GetZ());
     if(result==errSpellNotReady||result==errSpellOutOfMana||result==errSpellLackOfItem||result==errSpellConditionError) {
@@ -1084,6 +1132,7 @@ void CWsPrivilege::OnLogin(CRole* role){
  // Load/select-role path only refreshes expiry. Sync/title gift wait until
  // Buy or an in-world tick so early SendToUser cannot stall enter.
  if(!role)return;
+ liveRoles.erase(role->GetObjID());
  cqyh::warrior::ForgetAutoBell(role);
  battles.erase(role->GetObjID());
  if(std::getenv("CQYH_WS_PICKUP_TRACE"))
@@ -1108,6 +1157,8 @@ void CWsPrivilege::Tick(CRole* role){
  cqyh::appearance::Refresh(role);
  const auto now=CGameWorld::GetInstance().GetGameTime();
  const bool wasSupreme=state_.Current()==cqyh::privilege::kSupremeType;
+ if(!role->IsLoading() && role->GetScene() && role->GetSessionID())
+    CheckLive(role,wasSupreme&&state_.Active(now));
  state_.ExpireIfNeeded(now);
  if(state_.Active(now)&&state_.Current()==cqyh::privilege::kSupremeType){
   role->GetTitle().SetTitleExpiry(cqyh::privilege::kSupremeTitle,state_.Expire());

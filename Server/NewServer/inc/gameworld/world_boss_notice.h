@@ -7,6 +7,8 @@ namespace cqyh::world_boss {
 // Only successful scheduled spawns enqueue notices. Not a generic NPC spawn hook.
 struct Notice { int id, scene; const char8_t* text; const char8_t* name; };
 inline constexpr Notice notices[] = {
+    {4298,140,u8"【世界首领】卧龙庄主已在【卧龙山庄】刷新，请勇士们前往讨伐！",u8"卧龙庄主"},
+    {4299,140,u8"【世界首领】庄主夫人已在【卧龙山庄】刷新，请勇士们前往讨伐！",u8"庄主夫人"},
     {5101, 184, u8"【世界首领】贪婪魔王已在【皇室宝库】刷新，请勇士们前往讨伐！", u8"贪婪魔王"},
     {5287, 203, u8"【世界首领】触龙神已在【死亡峡谷六层】刷新，请勇士们前往讨伐！", u8"触龙神"},
     {5297, 164, u8"【世界首领】虹魔教主已在【虹魔教坛】刷新，请勇士们前往讨伐！", u8"虹魔教主"},

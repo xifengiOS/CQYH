@@ -72,6 +72,7 @@ BOOL CSpellInstance::Init(CSpell* pInfo, CCharacter* poChar, UINT32 dwFromObjID,
 	LOG_PROCESS_ERROR(pInfo);
 	LOG_PROCESS_ERROR(poChar);
 
+	m_emptyCast = false;
 	pInfo->CopyTo(this);
     cqyh::team_pve::Prepare(poChar,this);
 	if(!cqyh::excellent::IsCopySpell(poChar,this))cqyh::mage::Prepare(poChar,this);
@@ -242,33 +243,36 @@ BOOL CSpellInstance::DoEffect(CCharacter* poCaster)
 	poRegion = poCaster->GetRegion();
 	LOG_PROCESS_ERROR(poRegion);
 
-    if(!dragonDamageCopy){
-        cqyh::dragon::Committed(poCaster,this);
-        cqyh::wushuang::Committed(poCaster,this);
-        cqyh::mage::Committed(poCaster,this);
-        if(poCaster->GetObjType()==otRole)cqyh::appearance::Cast(static_cast<CRole*>(poCaster),GetID());
-    }
-	poCaster->ApplyModifierTree(GetAttr(satOnCast), this);
-    cqyh::team_pve::Committed(poCaster,this);
-    if (GetID() == 3212 && poCaster->GetObjType() == otRole)
-        cqyh::sorcerer_clone::Summon(poCaster, this);
-    // Mount-up retains its original preparation. An accepted mount-exit cast
-    // completes synchronously, and can only dismount (never accidentally remount
-    // if another native effect removed the mount during validation).
-    if (GetID() == cqyh::mount::RidingSpell && poCaster->GetObjType() == otRole)
-    {
-        if (m_bInstantDismount) static_cast<CRole*>(poCaster)->OffMount();
-        else static_cast<CRole*>(poCaster)->MountSoulOperate(4, 0, 0);
-    }
+	if (!IsEmptyCast())
+	{
+	    if(!dragonDamageCopy){
+	        cqyh::dragon::Committed(poCaster,this);
+	        cqyh::wushuang::Committed(poCaster,this);
+	        cqyh::mage::Committed(poCaster,this);
+	        if(poCaster->GetObjType()==otRole)cqyh::appearance::Cast(static_cast<CRole*>(poCaster),GetID());
+	    }
+		poCaster->ApplyModifierTree(GetAttr(satOnCast), this);
+	    cqyh::team_pve::Committed(poCaster,this);
+	    if (GetID() == 3212 && poCaster->GetObjType() == otRole)
+	        cqyh::sorcerer_clone::Summon(poCaster, this);
+	    // Mount-up retains its original preparation. An accepted mount-exit cast
+	    // completes synchronously, and can only dismount (never accidentally remount
+	    // if another native effect removed the mount during validation).
+	    if (GetID() == cqyh::mount::RidingSpell && poCaster->GetObjType() == otRole)
+	    {
+	        if (m_bInstantDismount) static_cast<CRole*>(poCaster)->OffMount();
+	        else static_cast<CRole*>(poCaster)->MountSoulOperate(4, 0, 0);
+	    }
 
-//	if(m_bHitTarget)
-//	{
-//		nResCost = nResCost + GetConsumeAttr(satModifierCostValue) + (INT64)GetConsumeAttr(satModifierCostValuePct) * poCaster->GetAttr(catMaxMp) / RATE_MAX;
-//	}
+	//	if(m_bHitTarget)
+	//	{
+	//		nResCost = nResCost + GetConsumeAttr(satModifierCostValue) + (INT64)GetConsumeAttr(satModifierCostValuePct) * poCaster->GetAttr(catMaxMp) / RATE_MAX;
+	//	}
 
+	}
 	poCaster->ChangeMp(-nResCost);
 
-    if(!dragonDamageCopy){chargedThrust=cqyh::spear::ConsumeThrust(poCaster,this);cqyh::taoist::AfterCast(poCaster,this);}
+    if(!IsEmptyCast() && !dragonDamageCopy){chargedThrust=cqyh::spear::ConsumeThrust(poCaster,this);cqyh::taoist::AfterCast(poCaster,this);}
 	if(GetAttr(satCoolDownTriggerType) == spcdtOnCast && !cqyh::rogue_dart::IsRecall(this) && !chargedThrust)
 	{
 		INT32 nCoolDownFrm = GetSelfCoolDownFrm();
@@ -317,6 +321,7 @@ Exit0:
 
 void CSpellInstance::TryExCastTrigger(CCharacter* poCaster, INT32 nFrm)
 {
+	if (IsEmptyCast()) return;
 	CSceneObject* poFromObj = CGameWorld::GetInstance().FindValidObj(m_dwFromObjID);
 	LOG_PROCESS_ERROR(poFromObj);
 

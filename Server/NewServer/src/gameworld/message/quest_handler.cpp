@@ -1000,6 +1000,15 @@ BOOL CCliMessageHandler::DoOpenDialog(CRole * poRole, UINT32 dwNpcID, const char
     G2C_INTERACT_RESULT* pMsg = NULL;
     std::string expanded;
     cqyh::luck::AddVeteranOptions(poRole, dwNpcID, pcszContent, expanded);
+    if (poRole && pcszContent) {
+        auto* station=CGameWorld::GetInstance().FindNpc(dwNpcID);
+        if(station && station->GetNpcData() && station->GetNpcData()->nTemplateID==7119 &&
+           station->GetScene()==poRole->GetScene() && !std::strstr(pcszContent,"891140")){
+            std::string menu=pcszContent;
+            menu+=reinterpret_cast<const char*>(u8"<#SO:891140>卧龙山庄　50级　200万金币<#SO/>");
+            if(menu.size()<MAX_DIALOG_CONTENT_LEN){expanded=std::move(menu);pcszContent=expanded.c_str();}
+        }
+    }
     INT32 nStringLen = (INT32)strnlen(pcszContent, MAX_DIALOG_CONTENT_LEN);
     INT32 nSize = sizeof(G2C_INTERACT_RESULT) + nStringLen + 1;
 

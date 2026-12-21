@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "../ws_realm_switches.h"
+#include "../ws_wolong_inspect.h"
 #include "ws_sabac_storage_policy.h"
 #include "c2m_message.h"
 #include "external_message_handler.h"
@@ -327,7 +329,7 @@ void CExternalMessageHandler::OnRecv(ISocketSession* pSocketSession, PACKET_BUFF
             }
             if(pHeader->wMsg==20 && decoded.bytes.size()==22 && pSession->eState==cssPlaying) {
                 UINT32 target=0;memcpy(&target,decoded.bytes.data()+2,sizeof(target));
-                if(target && (target>>28)==0) {
+                if(target && (target>>28)==0 && !cqyh::wolong::HumanId(target)) {
                     // WS's inspect panel also requires513 identity/name data.
                     // GS64 is an actor snapshot, not that panel's identity reply.
                     // Phantom/hero inspect remains GS-only.
@@ -668,7 +670,9 @@ BOOL CExternalMessageHandler::Send(UINT32 dwSessionID, PACKET_BUFFER* pPacketBuf
         }else if(msgID==t2c_return_select_role)cqyh::ws::ForgetPlayer(pSession->dwSessionID);
         settings.mountState = cqyh::ws::PlayerMountState(pSession->dwSessionID);
         settings.refinement = cqyh::ws::PlayerRefinementState(pSession->dwSessionID);
-        settings.openingNode = cqyh::ws::Config().openingNode;
+        // Node is part of both WS login ACK and heartbeat, never the promotion mask.
+        if(msgID==1002 || msgID==t2c_ping_ack)
+            settings.openingNode = cqyh::realm::Current().node;
         settings.openingDate = cqyh::ws::Config().openingDate;
         settings.sceneState=0; // No line-load state exists in native weather; query538 supplies real state.
         if(msgID==g2c_enter_scene&&dwSize==sizeof(G2C_ENTER_SCENE)){

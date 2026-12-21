@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "npc.h"
+#include "ws_wolong.h"
 #include "warrior_skills.h"
 #include "warrior_attack_trace.h"
 #include "role.h"
@@ -22,6 +24,8 @@ namespace cqyh { namespace warrior {
 namespace {
 CSpell* Learned(CCharacter* owner,int id)
 {
+    if(owner && owner->GetObjType()==otNpc)
+        return cqyh::wolong::Known(static_cast<CNpc*>(owner),0,id);
     if(!owner || owner->GetObjType()!=otRole || static_cast<CRole*>(owner)->GetClass()!=clsWarrior)return nullptr;
     CSpellSet* set=owner->GetSpellBook().GetSpellSet(id);
     return set && set->GetLevel()>=0?set->GetSpell():nullptr;

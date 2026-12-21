@@ -34,8 +34,18 @@ inline UINT32 MakeObjectID(UINT32 dwType, UINT32 dwIndex)
 	return ((dwIndex & OBJECT_ID_MASK) | (dwType << 28));
 }
 
+// Only live game-world actors register this reference-client humanoid ID.
+// Account, DB, gate and other processes never register anything.
+inline bool* LiveHumanNpcFlag(UINT32 id)
+{
+    if ((id & 0xffff0000u) != 0x08000000u) return nullptr;
+    static bool live[65536]{};
+    return &live[id & 65535u];
+}
+
 inline INT32 GetTypeFromID(UINT32 dwObjID)
 {
+    if (auto live=LiveHumanNpcFlag(dwObjID); live && *live) return otNpc;
     return (dwObjID >> 28);
 }
 

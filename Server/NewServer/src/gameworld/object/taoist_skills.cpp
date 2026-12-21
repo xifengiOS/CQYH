@@ -22,6 +22,10 @@
 #include <cstring>
 
 namespace cqyh { namespace taoist {
+bool IsMoon(CNpc* npc)
+{
+    return npc && npc->GetPetType()>=10 && npc->GetPetType()<=13 && npc->GetNpcData() && npc->GetNpcData()->nTemplateID==2481+npc->GetPetType()-10;
+}
 namespace {
 CSpell* Learned(CCharacter* owner,int id)
 {
@@ -103,10 +107,6 @@ const std::vector<MoonAttr>& MoonAttrs()
     }
     if(candidate.size()<32)return *rows;
     rows->swap(candidate);return *rows;
-}
-bool IsMoon(CNpc* npc)
-{
-    return npc && npc->GetPetType()>=10 && npc->GetPetType()<=13 && npc->GetNpcData() && npc->GetNpcData()->nTemplateID==2481+npc->GetPetType()-10;
 }
 void MoonAttributes(CNpc* npc,CRole* owner)
 {
@@ -412,8 +412,19 @@ bool TickMoon(CNpc* npc)
     // Attack definitions are constant level0; summon rank already scales MoonAttributes.
     CSpell* attack=CSpellConfig::GetInstance().FindSpellTemplate(attacks[npc->GetPetType()-10],0,0);
     auto* ai=npc->GetAIProcessor();
+    // Use the same grid metric and target radius as _PrepareSpell.
+    auto inRange=[&](CCharacter* enemy)->bool {
+        const int reach=attack->GetAttr(satMaxGrids)+enemy->GetRadius()/GRID_WIDTH;
+        return g_Abs(npc->GetX()/GRID_WIDTH-enemy->GetX()/GRID_WIDTH)<=reach
+            && g_Abs(npc->GetY()/GRID_WIDTH-enemy->GetY()/GRID_WIDTH)<=reach;
+    };
     auto valid=[&](CCharacter* enemy)->bool {
-        return attack&&enemy&&enemy!=npc&&enemy!=owner&&!enemy->IsDead()
+        if(!enemy || enemy->GetCCFlag().CheckFlag(cclInvincible))return false;
+        if(enemy->GetObjType()==otNpc){
+            auto* mob=static_cast<CNpc*>(enemy);
+            if(mob->IsDeleteSelf()||mob->NeverBeHit())return false;
+        }
+        return attack&&enemy!=npc&&enemy!=owner&&!enemy->IsDead()
             &&enemy->GetScene()==owner->GetScene()&&owner->CanAttack(enemy)
             &&g_Abs(enemy->GetX()-owner->GetX())<=20*GRID_WIDTH
             &&g_Abs(enemy->GetY()-owner->GetY())<=20*GRID_WIDTH
@@ -428,13 +439,12 @@ bool TickMoon(CNpc* npc)
         if(!valid(target))target=ai?CGameWorld::GetInstance().FindValidCharacter(ai->GetTargetID()):nullptr;
         if(!valid(target))target=nullptr;
         if(!target&&attack&&npc->GetRegion()&&now%CONVERT_TIME(500)==npc->GetObjID()%CONVERT_TIME(500)){
-            INT64 nearest=INT64(8*GRID_WIDTH)*(8*GRID_WIDTH);
+            INT64 nearest=0;
             auto visit=[&](CNpc* enemy)->BOOL {
-                if(!enemy||enemy->GetHostID()||enemy->IsDeleteSelf()||enemy->NeverBeHit()
-                    ||enemy->GetCCFlag().CheckFlag(cclInvincible)||!valid(enemy))return TRUE;
+                if(!enemy||enemy->GetHostID()||!inRange(enemy)||!valid(enemy))return TRUE;
                 const INT64 dx=enemy->GetX()-npc->GetX(),dy=enemy->GetY()-npc->GetY();
                 const INT64 distance=dx*dx+dy*dy;
-                if(distance<nearest){nearest=distance;target=enemy;}return TRUE;
+                if(!target||distance<nearest){nearest=distance;target=enemy;}return TRUE;
             };
             auto region=[&](CRegion* r)->BOOL{return r->TraverseNpc(visit);};npc->GetRegion()->Traverse9Region(region);
         }
@@ -449,12 +459,19 @@ bool TickMoon(CNpc* npc)
         if(!moving||npc->GetDestX()/GRID_WIDTH!=x/GRID_WIDTH||npc->GetDestY()/GRID_WIDTH!=y/GRID_WIDTH)npc->MoveTo(x,y);
     };
     if(target){
+        // Moon attacks cannot break movement. Stop a chase on the first
+        // in-range tick, then let normal cast, CC and cooldown checks run.
+        if(!inRange(target)){
+            move(target->GetX(),target->GetY());
+            return true;
+        }
+        if(moving&&!npc->Stand(FALSE))return true;
         const int result=npc->CastSpell(attack,target,target->GetX(),target->GetY(),target->GetZ());
         if(result==errSpellOutOfRange||result==errSpellObstacled)move(target->GetX(),target->GetY());
     }else if(g_Abs(npc->GetX()-owner->GetX())>2*GRID_WIDTH||g_Abs(npc->GetY()-owner->GetY())>2*GRID_WIDTH){
         if(g_Abs(npc->GetX()-owner->GetX())>20*GRID_WIDTH||g_Abs(npc->GetY()-owner->GetY())>20*GRID_WIDTH){if(ai)ai->JumpToHost();}
         else move(owner->GetX(),owner->GetY());
-    }else if(!fighting&&moving&&npc->CanActiveMove())npc->Stand(FALSE);
+    }else if(moving&&npc->CanActiveMove())npc->Stand(FALSE);
 
     return true;
 }

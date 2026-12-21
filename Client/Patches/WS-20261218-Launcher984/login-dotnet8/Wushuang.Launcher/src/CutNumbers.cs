@@ -61,9 +61,13 @@ internal sealed class CutNumbers : Form
         return x>=0&&x<size.Width&&y>=0&&y<size.Height ? new Point(x,y) : null;
     }
 
+    // Same target range and amount ceiling as ClassicHooks.TryCut.
+    internal static bool ValidCut(uint id,int amount) =>
+        amount is >=1 and <=200 && ((id>>28)==1 || (id & 0xffff0000u)==0x08000000u);
+
     internal static void Queue(SynchronizationContext ui,int pid,uint id,int amount,int x,int y,int axis,bool critical){
-        if(pid<=0||axis is <0 or >2||amount<0||(!critical&&amount>115)||(critical&&amount==0)||x is <-200000 or >200000||y is <-200000 or >200000)return;
-        if(id!=0 && (amount==0||id>>28>1||(!critical&&id>>28!=1)||!Foreground(pid,out _)))return;
+        if(pid<=0||axis is <0 or >2||amount<0||(critical&&amount==0)||x is <-200000 or >200000||y is <-200000 or >200000)return;
+        if(id!=0 && (amount==0||id>>28>1||(!critical&&!ValidCut(id,amount))||!Foreground(pid,out _)))return;
         if(Interlocked.Increment(ref pending)>64){Interlocked.Decrement(ref pending);return;}
         long now=Environment.TickCount64;
         try {

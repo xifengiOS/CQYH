@@ -35,7 +35,9 @@ internal sealed class ClassicHooks
             BinaryPrimitives.ReadUInt32LittleEndian(b[16..])!=0 ||
             !b[20..].StartsWith("切割-"u8) || b[^1]!=0 || b[^2]!=0) return false;
         uint target=BinaryPrimitives.ReadUInt32LittleEndian(b[8..]);
-        if ((target>>28)!=1 || b[27]=='0') return false;
+        // Manor NPCs use the player appearance layout and a reserved 16-bit ID range.
+        bool monster=(target>>28)==1 || (target & 0xffff0000u)==0x08000000u;
+        if (!monster || b[27]=='0') return false;
         int amount=0;
         foreach (byte c in b[27..^2]) {
             if(c<'0'||c>'9')return false;

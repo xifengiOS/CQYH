@@ -1,4 +1,7 @@
 ﻿#include "stdafx.h"
+#include "ws_wolong.h"
+#include "../../ws_wolong_inspect.h"
+#include "ws_wolong_models.h"
 #include "ws_mine_portal.h"
 #include "ws_privilege_runtime.h"
 #include "ws_appearance_runtime.h"
@@ -14,6 +17,7 @@
 
 #include "c2g_message.h"
 #include "g2c_message.h"
+#include "m2c_message.h"
 #include "g2m_message.h"
 #include "m2g_message.h"
 
@@ -250,29 +254,70 @@ void CCliMessageHandler::OnQueryRoleDetailedData(CRole* poRole, const char* pDat
 
 	C2G_QUERY_ROLE_DETAIL_DATA* pMsg = (C2G_QUERY_ROLE_DETAIL_DATA*)pData;
 
-    if (GetTypeFromID(pMsg->dwRoleID) == otHero)
+    CNpc* human = nullptr;
+    if (cqyh::wolong::HumanId(pMsg->dwRoleID))
     {
-        CHero* phantom = CGameWorld::GetInstance().FindHero(pMsg->dwRoleID);
-        if (phantom && phantom->IsPhantom() && phantom->GetScene() == poRole->GetScene())
+        human=CGameWorld::GetInstance().FindNpc(pMsg->dwRoleID);
+        if (!cqyh::wolong::IsHuman(human) || human->GetScene()!=poRole->GetScene()) return;
+        // WS20 returns the detail snapshot. Only WS515/513 initializes the
+        // panel's identity cache. Do not re-send equipment here: that would
+        // generate another identity request on every refresh.
+        if (pMsg->dwAttrCRC == cqyh::wolong::IdentityQuery)
+        {
+            const auto& m=cqyh::wolong::models[human->GetNpcData()->nTemplateID-4200];
+            auto* identity = reinterpret_cast<M2C_SYNC_ROLE_INFO*>(
+                m_poPacketAllocator->Alloc(sizeof(M2C_SYNC_ROLE_INFO)));
+            if (!identity) return;
+            memset(identity,0,sizeof(*identity));
+            identity->wMsg = m2c_sync_role_info;
+            identity->dwRoleID = human->GetObjID();
+            strxcpy(identity->szRoleName,human->GetName(),ROLE_NAME_LEN);
+            identity->byClass = m.job;
+            identity->bySex = m.sex;
+            if (!m_poNotifier->SendToUser(poRole->GetSessionID(),
+                reinterpret_cast<PACKET_BUFFER*>(identity),sizeof(*identity))) return;
+            return;
+        }
+    }
+    if (human || GetTypeFromID(pMsg->dwRoleID) == otHero)
+    {
+        CHero* phantom = human ? nullptr : CGameWorld::GetInstance().FindHero(pMsg->dwRoleID);
+        CCharacter* actor=human?static_cast<CCharacter*>(human):static_cast<CCharacter*>(phantom);
+        if (actor && (human || phantom->IsPhantom()) && actor->GetScene() == poRole->GetScene())
         {
             std::vector<ItemInfo> items;
             std::vector<std::uint16_t> levels;
-            if (!cqyh::sorcerer_clone::Equipment(phantom,items,levels)) return;
-            if (!DoSyncHeroData(poRole,phantom,0)) return;
+            if (human) {
+                const int id=human->GetNpcData()->nTemplateID;
+                const auto& m=cqyh::wolong::models[id-4200];
+                for (int i=0;i<15;++i) if (m.item[i]) {
+                    ItemInfo info{};
+                    info.m_llGuid=(UINT64(human->GetObjID())<<16)|UINT64(i+1);
+                    info.m_nTemplateID=m.item[i];
+                    info.m_byConSlot=CONSLOT_EQUIPPED;
+                    info.m_byItemSlot=i;
+                    info.m_nCurDur=info.m_nMaxDur=1000;
+                    if(id==4298 && i==0){info.m_wRune[0]=10361;info.m_wRune[1]=10382;}
+                    items.push_back(info);
+                }
+            } else {
+                if (!cqyh::sorcerer_clone::Equipment(phantom,items,levels)) return;
+                if (!DoSyncHeroData(poRole,phantom,0)) return;
+            }
             const INT32 size = sizeof(G2C_SYNC_ROLE_ATTR_DATA) + catTotal * sizeof(ATTR_DATA);
             auto attrs = reinterpret_cast<G2C_SYNC_ROLE_ATTR_DATA*>(m_poPacketAllocator->Alloc(size));
             if (!attrs) return;
             memset(attrs,0,size);
-            attrs->wMsg=g2c_sync_role_attr_data;attrs->wSize=size;attrs->dwRoleID=phantom->GetObjID();
+            attrs->wMsg=g2c_sync_role_attr_data;attrs->wSize=size;attrs->dwRoleID=actor->GetObjID();
             for (INT32 i=catDefault;i<catTotal;++i) {
                 attrs->astAttrData[i].byAttrID=i;
-                attrs->astAttrData[i].nAttrValue=phantom->GetAttr(i);
+                attrs->astAttrData[i].nAttrValue=actor->GetAttr(i);
             }
             if (!m_poNotifier->SendToUser(poRole->GetSessionID(),reinterpret_cast<PACKET_BUFFER*>(attrs),size)) return;
             auto equip = reinterpret_cast<G2C_SYNC_ROLE_EQUIP_DATA*>(m_poPacketAllocator->Alloc(MAX_MESSAGE_SIZE));
             if (!equip) return;
             memset(equip,0,sizeof(*equip));
-            equip->wMsg=g2c_sync_role_equip_data;equip->wSize=sizeof(*equip);equip->dwRoleID=phantom->GetObjID();
+            equip->wMsg=g2c_sync_role_equip_data;equip->wSize=sizeof(*equip);equip->dwRoleID=actor->GetObjID();
             if (levels.size()==NES_TOTAL) memcpy(equip->awRefineLevels,levels.data(),sizeof(equip->awRefineLevels));
             for (const auto& item:items) {
                 if (equip->wSize+sizeof(ItemInfo)+128>MAX_MESSAGE_SIZE) {
@@ -282,6 +327,7 @@ void CCliMessageHandler::OnQueryRoleDetailedData(CRole* poRole, const char* pDat
                 equip->wSize+=bytes;++equip->byItemCount;
             }
             if (!m_poNotifier->SendToUser(poRole->GetSessionID(),reinterpret_cast<PACKET_BUFFER*>(equip),equip->wSize)) return;
+            if(human)return;
             auto off=reinterpret_cast<G2C_CHAR_OFF_MOUNT*>(m_poPacketAllocator->Alloc(sizeof(G2C_CHAR_OFF_MOUNT)));
             if (!off) return;
             memset(off,0,sizeof(*off));off->wMsg=g2c_char_off_mount;off->dwCharID=phantom->GetObjID();
@@ -1276,6 +1322,28 @@ Exit0:
 
 BOOL CCliMessageHandler::DoSyncNpcData(CRole* poRole, CNpc* poDataNpc, UINT32 dwCRC)
 {
+    // NPCs retain their server combat type. Use this client's existing WS64 player layout.
+    if (cqyh::wolong::IsHuman(poDataNpc)) {
+        if (!poRole || poRole->GetScene()!=poDataNpc->GetScene()) return FALSE;
+        const auto& m=cqyh::wolong::models[poDataNpc->GetNpcData()->nTemplateID-4200];
+        auto* out=reinterpret_cast<G2C_SYNC_ROLE_DATA*>(m_poPacketAllocator->Alloc(sizeof(G2C_SYNC_ROLE_DATA)));
+        if (!out) return FALSE;
+        memset(out,0,sizeof(*out));
+        out->wMsg=g2c_sync_role_data;
+        out->dwRoleID=poDataNpc->GetObjID();
+        strxcpy(out->szName,poDataNpc->GetName(),ROLE_NAME_LEN);
+        out->byClass=m.job;out->bySex=m.sex;
+        // Display only. No player PK state or penalty is applied to a monster.
+        out->dwPkValue=cqyh::wolong::IsLord(poDataNpc->GetNpcData()->nTemplateID)
+            ? g_GWConfig.nRedNamePkValueLimit : 100;
+        for (int i=0;i<3;++i) out->anAvatar[i]=m.item[i];
+        out->nMaxHp=poDataNpc->GetAttr(catMaxHp);
+        out->nMaxMp=poDataNpc->GetAttr(catMaxMp);
+        if(!m_poNotifier->SendToUser(poRole->GetSessionID(),reinterpret_cast<PACKET_BUFFER*>(out),sizeof(*out)))return FALSE;
+        cqyh::wolong::Look(poDataNpc,poRole);
+        return TRUE;
+    }
+
 	INT32 nRetCode = 0;
 	G2C_SYNC_NPC_DATA* pMsg = NULL;
 	UINT32 dwNewCRC = 0;
