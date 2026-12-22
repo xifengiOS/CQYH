@@ -14,7 +14,7 @@ constexpr Cell cells[]={
 };
 struct Slot { unsigned id=0; long long due=0; int x=0,y=0; };
 std::array<Slot,492> slots{};
-struct Mind {long long next=0;int turn=0; unsigned target=0;int primed=0;unsigned runeSeen=0; int spearTurn=0, primaryHits=0;};
+struct Mind {long long next=0;int turn=0; unsigned target=0;int primed=0;unsigned runeSeen=0; int spearTurn=0, primaryHits=0; int wing=0, suit=0;};
 std::unordered_map<unsigned,Mind> minds;
 struct Trip {unsigned session;long long expires;};
 std::unordered_map<unsigned,Trip> trips;
@@ -294,11 +294,27 @@ void Think(CNpc* n){
 void Look(CNpc* n,CRole* viewer){
  if(!IsHuman(n)||!viewer||n->GetScene()!=viewer->GetScene())return;
  const auto& m=models[n->GetNpcData()->nTemplateID-4200];
- if(!m.wing)return;
- const UINT32 data[]={n->GetObjID(),29,28,30};
+ // Store the first roll in the actor's existing lifetime state. Tick
+ // removes it with the spawn. Never reroll for another viewer or WS19.
+ int wingId=m.wing, suit=10;
+ if(!IsLord(n->GetNpcData()->nTemplateID)){
+  auto& state=minds[n->GetObjID()];
+  if(!state.wing){
+   // Sets 8 and 11 have historically unsafe foot/head previews.
+   constexpr int suits[]={1,2,3,4,5,6,7,9,10};
+   state.suit=suits[g_Random(int(std::size(suits)))];
+   state.wing=39501+g_Random(26);
+  }
+  wingId=state.wing;
+  suit=state.suit;
+ }
+ // Couture table has consecutive body/head/feet triplets. WS420
+ // orders them head/body/feet. Only publish visuals, never player buffs.
+ const UINT32 body=UINT32(suit*3-2);
+ const UINT32 data[]={n->GetObjID(),body+1,body,body+2};
  unsigned char look[18]={164,1};std::memcpy(look+2,data,sizeof(data));
  CCliMessageHandler::GetInstance().DoWsAppearance(viewer,420,reinterpret_cast<const char*>(look),sizeof(look),FALSE);
- const UINT32 wing[]={n->GetObjID(),UINT32(m.wing)};
+ const UINT32 wing[]={n->GetObjID(),UINT32(wingId)};
  CCliMessageHandler::GetInstance().DoWsAppearance(viewer,393,reinterpret_cast<const char*>(wing),sizeof(wing),FALSE);
 }
 }

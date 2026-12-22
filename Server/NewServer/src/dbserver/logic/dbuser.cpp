@@ -75,7 +75,7 @@ BOOL CDBUser::RemoveRole(CDBRole* pRole, BOOL bDelete)
         if (m_pDBRole[rolepos] == pRole)
             break;
     }
-    LOG_PROCESS_ERROR(rolepos < MAX_ROLE_PER_USER);
+    LOG_PROCESS_ERROR(rolepos < m_byRoleCount);
     LOG_PROCESS_ERROR(m_pDBRole[rolepos]);
 
     if (pRole->m_lockstate == CDBRole::LOCK_STATE_UNLOCKED)
@@ -103,6 +103,7 @@ BOOL CDBUser::RemoveRole(CDBRole* pRole, BOOL bDelete)
             m_pDBRole[rolepos] = m_pDBRole[rolepos+1];
         }
         m_dwRoleID[rolepos] = 0;
+        memset(&m_BaseData[rolepos], 0, sizeof(m_BaseData[rolepos]));
         m_pDBRole[rolepos] = NULL;
         m_byRoleCount--;
     }

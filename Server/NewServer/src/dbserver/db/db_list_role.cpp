@@ -2,9 +2,10 @@
 #include "db_list_role.h"
 #include "../logic/dbuser.h"
 #include "server_def.h"
+#include "../../ws_role_slots.h"
 #include "role_db_base_data_conv.h"
 
-#define LIST_ROLE "SELECT RoleID, BaseData, COALESCE(UNIX_TIMESTAMP(DeleteTime), 0) FROM role WHERE UserName = ? AND GroupID = ? AND RoleDeleted = 0 ORDER BY CreateTime"
+#define LIST_ROLE "SELECT RoleID, BaseData, COALESCE(UNIX_TIMESTAMP(DeleteTime), 0) FROM role WHERE UserName = ? AND GroupID = ? AND RoleDeleted = 0 ORDER BY CreateTime,RoleID"
 
 CDBListRole::CDBListRole()
 {
@@ -57,7 +58,7 @@ BOOL CDBListRole::DoListRole(CDBUser* dbuser)
     char base_data[1024];
     unsigned long base_data_len = sizeof(base_data);
 	UINT8 byGroupID = (UINT8)dbuser->m_nServerGroup;
-    BOOL bTooManyRoles = FALSE;
+    cqyh::slots::Counts visible;
 
     dbuser->m_byRoleCount = 0;
 
@@ -95,7 +96,13 @@ BOOL CDBListRole::DoListRole(CDBUser* dbuser)
 
     while ((nRet = mysql_stmt_fetch(m_stmt.get())) != MYSQL_NO_DATA)
     {
-        if (nRet == 0 && dbuser->m_byRoleCount < MAX_ROLE_PER_USER)
+        LOG_PROCESS_ERROR(nRet == 0);
+        if (!visible.take(deletetime != 0))
+        {
+            ERR("[RoleSlots] overflow group=%u role=%u pending=%d; hidden for selection only",
+                unsigned(byGroupID), roleid, int(deletetime != 0));
+            continue;
+        }
         {
             dbuser->m_dwRoleID[dbuser->m_byRoleCount] = roleid;
 
@@ -106,16 +113,13 @@ BOOL CDBListRole::DoListRole(CDBUser* dbuser)
             dbuser->m_BaseData[dbuser->m_byRoleCount].dwDeleteTime = deletetime;
             dbuser->m_byRoleCount++;
         }
-        else
-        {
-            bTooManyRoles = TRUE;
-        }
     }
-    LOG_CHECK_ERROR(!bTooManyRoles);
+    mysql_stmt_free_result(m_stmt.get());
 
     return TRUE;
 
 Exit0:
+    mysql_stmt_free_result(m_stmt.get());
     //DBG("%d, %s", mysql_stmt_errno(m_stmt.get()), mysql_stmt_error(m_stmt.get()));
     return FALSE;
 }

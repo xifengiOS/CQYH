@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "db_update_role_delete_time.h"
 
-#define DELETE_ROLE "UPDATE role SET DeleteTime = FROM_UNIXTIME(NULLIF(?, 0)) WHERE RoleID = ?"
+#define DELETE_ROLE "UPDATE role SET DeleteTime = FROM_UNIXTIME(NULLIF(?, 0)) WHERE RoleID = ? AND RoleDeleted = 0"
 
 CDBUpdateRoleDeleteTime::CDBUpdateRoleDeleteTime()
 {
@@ -60,7 +60,7 @@ BOOL CDBUpdateRoleDeleteTime::UnInit()
 BOOL CDBUpdateRoleDeleteTime::DoUpdate()
 {
     INT32 nRet = mysql_stmt_execute(m_stmt.get());
-    LOG_PROCESS_ERROR(nRet == 0);
+    LOG_PROCESS_ERROR(nRet == 0 && mysql_stmt_affected_rows(m_stmt.get()) == 1);
 
     return TRUE;
 

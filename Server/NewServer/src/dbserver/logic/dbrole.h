@@ -2,6 +2,7 @@
 #define _DBROLE_H_
 
 #include "circle_list.h"
+#include "../../ws_role_slots.h"
 #include "base_list.h"
 #include "string_def.h"
 #include "role_db_def.h"
@@ -29,6 +30,7 @@ public:
 
     UINT32 m_dwRoleID;
     UINT32 m_dwDeleteTime;
+    cqyh::slots::List m_slotSnapshot; // immutable while a roster operation is queued
 
     CCircleList m_MemList;      //List of all previously used memory
     DB_ROLE_DATA* m_pCurMem;    //Currently active memory

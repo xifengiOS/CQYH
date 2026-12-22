@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "db_worker_thread.h"
+#include "../db/role_slot_transaction.h"
 #include "worker_queue.h"
 
 #include <time.h>
@@ -269,6 +270,17 @@ BOOL CDBWorkerThread::AddRoleDbTask(CDBRole* dbrole)
 {
     if (!m_bstart.load() || !IsRunning())
         return FALSE;
+    if (dbrole->m_dbtask != CDBRole::DB_TASK_LOAD_ROLE)
+    {
+        auto* user = dbrole->m_dbuser;
+        auto& view = dbrole->m_slotSnapshot;
+        view = {};
+        // The final slot for a new character is only reserved until commit.
+        int count = user->m_byRoleCount - (dbrole->m_dbtask == CDBRole::DB_TASK_CREATE_ROLE ? 1 : 0);
+        if (count < 0 || count > MAX_ROLE_PER_USER) return FALSE;
+        for (int i=0; i<count; ++i)
+            if (!view.add(user->m_dwRoleID[i], user->m_BaseData[i].dwDeleteTime)) return FALSE;
+    }
     BOOL bRet = m_RoleDbTaskList.Push(dbrole);
     LOG_CHECK_ERROR(bRet);
 
@@ -414,8 +426,7 @@ VOID CDBWorkerThread::ThrdProc()
                 m_RoleDbTaskList.Pop();
                 break;
             case CDBRole::DB_TASK_CREATE_ROLE:    // Create character
-                nRet = CreateRole(dbrole);
-                LOG_CHECK_ERROR(nRet == errSuccess);
+                nRet = ChangeRoster(dbrole, cqyh::slots::Op::Create, &CDBWorkerThread::CreateRole);
                 dbrole->m_nResult = nRet;
                 if (!cqyh::PublishUntilStopped(m_FinishedRoleDbTaskList, dbrole, *this))
                     goto FinishWorker;
@@ -423,8 +434,7 @@ VOID CDBWorkerThread::ThrdProc()
                 break;
             case CDBRole::DB_TASK_UPDATE_ROLE_DELETE_TIME:
             case CDBRole::DB_TASK_UPDATE_ROLE_DELETE_TIME_WITHOUT_DATA:
-                nRet = UpdateRoleDeleteTime(dbrole);
-                LOG_CHECK_ERROR(nRet == errSuccess);
+                nRet = ChangeRoster(dbrole, dbrole->m_dwDeleteTime ? cqyh::slots::Op::Mark : cqyh::slots::Op::Restore, &CDBWorkerThread::UpdateRoleDeleteTime);
                 dbrole->m_nResult = nRet;
                 if (!cqyh::PublishUntilStopped(m_FinishedRoleDbTaskList, dbrole, *this))
                     goto FinishWorker;
@@ -432,8 +442,7 @@ VOID CDBWorkerThread::ThrdProc()
                 break;
             case CDBRole::DB_TASK_DELETE_ROLE:
             case CDBRole::DB_TASK_DELETE_ROLE_WITHOUT_DATA:
-                nRet = DeleteRole(dbrole);
-                LOG_CHECK_ERROR(nRet == errSuccess);
+                nRet = ChangeRoster(dbrole, cqyh::slots::Op::Purge, &CDBWorkerThread::DeleteRole);
                 dbrole->m_nResult = nRet;
                 if (!cqyh::PublishUntilStopped(m_FinishedRoleDbTaskList, dbrole, *this))
                     goto FinishWorker;
@@ -561,6 +570,31 @@ FinishWorker:
         bRet = SaveIfNeeded(*it);
         LOG_CHECK_ERROR(bRet);
     }
+}
+
+INT32 CDBWorkerThread::ChangeRoster(CDBRole* role, cqyh::slots::Op op,
+    INT32 (CDBWorkerThread::*write)(CDBRole*))
+{
+    if (!m_bServerOK || !role || !role->m_dbuser) return errDatabase;
+    using Tx = cqyh::slots::Transaction;
+    Tx transaction(m_mysql.get());
+    INT32 code = errDatabase;
+    const auto result = transaction.run(role->m_dbuser->m_szUserName, role->m_dbuser->m_nServerGroup,
+        op, role->m_dwRoleID, role->m_dwDeleteTime, role->m_slotSnapshot, [&] {
+            code = (this->*write)(role);
+            return code == errSuccess;
+        });
+    if (result == Tx::Result::Ok) {
+        INF("[RoleSlots] committed group=%d role=%u op=%d", role->m_dbuser->m_nServerGroup,
+            role->m_dwRoleID, int(op));
+        return errSuccess;
+    }
+    const unsigned error = mysql_errno(m_mysql.get());
+    if (error == CR_SERVER_LOST || error == CR_SERVER_GONE_ERROR) m_bServerOK = FALSE;
+    ERR("[RoleSlots] rejected group=%d role=%u op=%d result=%d sql=%u",
+        role->m_dbuser->m_nServerGroup, role->m_dwRoleID, int(op), int(result), error);
+    if (result == Tx::Result::Limit || result == Tx::Result::Stale) return errLoginCreateRoleTooMany;
+    return code == errSuccess ? errDatabase : code;
 }
 
 INT32 CDBWorkerThread::CreateRole(CDBRole* dbrole)
@@ -706,7 +740,7 @@ INT32 CDBWorkerThread::UpdateRoleDeleteTime(CDBRole* dbrole)
         return errSuccess;
     else
     {
-        if (mysql_stmt_errno(m_deleterole.m_stmt.get()) == CR_SERVER_LOST)
+        if (mysql_stmt_errno(m_updateroledeletetime.m_stmt.get()) == CR_SERVER_LOST)
         {
             m_bServerOK = FALSE;
         }

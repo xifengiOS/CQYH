@@ -257,6 +257,38 @@ BOOL _CastSpell(CCharacter* poCaster, INT32 nSpellID, CCharacter* poTarget, INT6
 {
 	INT32 nRetCode = 0;
 
+#ifndef _ROBOT
+    // Detect runs in parallel with EnterFight. A failed/interrupted transform
+    // must not leave the pet in its idle form for the rest of the fight.
+    if (nSpellID >= 6048 && nSpellID <= 6056 && poCaster->GetObjType() == otNpc && poCaster->GetHostID()) {
+        auto* pet = static_cast<CNpc*>(poCaster);
+        const int type = pet->GetPetType();
+        const int enter = type == 1 && nSpellID == 6048 ? 6046 :
+                          type == 5 && nSpellID == 6049 ? 6052 :
+                          type == 9 && nSpellID == 6056 ? 6060 :
+                          type == 6 && nSpellID == 6055 ? 6061 : 0;
+        if (enter && !pet->IsDead()) {
+            if (pet->IsCasting() || pet->GetPendingSpell()) return FALSE;
+            auto* form = pet->GetFirstAura(enter * 10);
+            if (form && form->NeedRemove()) return FALSE;
+            if (!form) {
+                // Use the original self-cast, including control checks and
+                // recovery. Do not claim a successful attack or add HP twice.
+                if (pet->CastSpell(enter,pet,pet->GetX(),pet->GetY(),pet->GetZ()) == errSuccess)
+                    INF("[BeastForm] retry pet=%u spell=%d",pet->GetObjID(),enter);
+                return FALSE;
+            }
+            // Slot 2 is unused by the four holy-pet trees. Resync the same
+            // instance once before attacking, after clients have loaded the pet.
+            constexpr int lastFormInstance = 2;
+            auto* ai = pet->GetAIProcessor();
+            const auto instance = form->GetInstanceID();
+            if (ai && UINT32(ai->GetVariable(lastFormInstance)) != instance &&
+                CCliMessageHandler::GetInstance().DoSyncCharAuraBrief(nullptr,pet))
+                ai->SetVariable(lastFormInstance,INT32(instance));
+        }
+    }
+#endif
 	nRetCode = poCaster->CastSpell(nSpellID, poTarget, llTargetX, llTargetY, llTargetZ);
     if (nSpellID == 5800) INF("Tower spell 5800 result=%d", nRetCode);
 

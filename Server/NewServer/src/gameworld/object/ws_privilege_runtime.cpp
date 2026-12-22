@@ -49,6 +49,7 @@ bool WsReadSupremeSettings(cqyh::privilege_price::Settings& settings){
 #include "mount_cast_policy.h"
 #include "drop.h"
 #include "scene.h"
+#include "scene_data.h"
 #include "npc_data.h"
 #include "grid_def.h"
 #include "shop_data.h"
@@ -111,6 +112,7 @@ void RejectBattleCast(CRole* role,const BattleCast& request,int error=errSpellCa
 }
 struct WsBattle {
     CRole* owner{}; CScene* scene{}; Options options{};
+    bool restrictedShop{}; // Snapshot while the old scene is still valid.
     bool explicitlyEnabled{}; // User switch; independent of temporary pause/resume.
     bool active{}, configured{}, walking{}, lootTurn{}, reanchor{}, manualResume{}, patrolling{};
     int patrolAt{}, patrolUntil{};
@@ -761,6 +763,7 @@ int CWsPrivilege::ConfigureBattle(CRole* role,const unsigned char* p,unsigned si
     StopWalking(role,previous);previous=WsBattle{};previous.receipts=receipts;
     auto& b=previous;b.owner=role;b.scene=role->GetScene();b.options=options;b.active=b.configured=true;
     b.explicitlyEnabled=explicitlyEnabled;
+    b.restrictedShop=b.scene->GetSceneData() && b.scene->GetSceneData()->bCannotSendMail;
     // Fresh enable during a manual/run tail must not overwrite that step.
     b.manualResume=true;
     b.x=b.lastX=role->GetX();b.y=b.lastY=role->GetY();b.progressAt=b.movedAt=b.idleAt=CGameWorld::GetInstance().GetGameFrame();
@@ -769,11 +772,27 @@ int CWsPrivilege::ConfigureBattle(CRole* role,const unsigned char* p,unsigned si
 void CWsPrivilege::BattleFrame(CRole* role) {
     auto it=battles.find(role->GetObjID());if(it==battles.end()||!it->second.active)return;
     auto& b=it->second;const auto now=CGameWorld::GetInstance().GetGameTime();
+    // Preserve an active, explicitly enabled session on leaving a no-shop
+    // map. Never start combat just because the F12 purchase options are set.
+    if(b.owner==role && b.explicitlyEnabled && b.restrictedShop && b.scene!=role->GetScene()
+        && !role->IsDead() && state_.Active(now) && state_.Current()==cqyh::privilege::kSupremeType){
+        if(role->GetState()!=rsPlaying||role->IsLoading()||!role->GetScene()||!role->GetRegion())return;
+        const auto* dest=role->GetScene()->GetSceneData();
+        const auto opts=cqyh::supply::ReadOptions(role);
+        if(dest && !dest->bCannotSendMail && (opts.buyGear||opts.buyPotion)){
+            RelocateBattle(role);
+            b.avoid={};b.patrolling=false;b.manualResume=true;b.supplyAt=0;
+            b.idleAt=CGameWorld::GetInstance().GetGameFrame();
+            BattleSync(role,true);
+        }
+    }
     if(b.reanchor&&b.owner==role&&!role->IsDead()&&state_.Active(now)&&state_.Current()==cqyh::privilege::kSupremeType){
         if(role->GetState()!=rsPlaying||role->IsLoading()||!role->GetScene())return;
         if(std::getenv("CQYH_WS_AUTO_TRACE")&&std::strncmp(role->GetUserName(),"wsflow_",7)==0)
             CRI("[WsAutoReanchor] role=%u old=%lld,%lld new=%lld,%lld",role->GetObjID(),b.x,b.y,role->GetX(),role->GetY());
-        b.route={};b.lootWait={};b.receipts={};b.scene=role->GetScene();b.ring=1;b.edge=0;b.x=b.lastX=role->GetX();b.y=b.lastY=role->GetY();
+        b.route={};b.lootWait={};b.receipts={};b.scene=role->GetScene();
+        b.restrictedShop=b.scene->GetSceneData() && b.scene->GetSceneData()->bCannotSendMail;
+        b.ring=1;b.edge=0;b.x=b.lastX=role->GetX();b.y=b.lastY=role->GetY();
         b.movedAt=b.targetProgress=b.progressAt=CGameWorld::GetInstance().GetGameFrame();b.reanchor=false;
     }
     if(b.owner!=role||b.scene!=role->GetScene()||role->IsDead()||!state_.Active(now)||state_.Current()!=cqyh::privilege::kSupremeType) {
@@ -781,6 +800,12 @@ void CWsPrivilege::BattleFrame(CRole* role) {
     }
     role->SetCanRun(role->GetHp()>=kMinimumRunningHp && !role->GetCCFlag().CheckFlag(cclSlowed));
     const int frame=CGameWorld::GetInstance().GetGameFrame();
+    // Buying/equipping does not depend on the AI scan or its current path.
+    // Refill checks card, playing state, trade/stall and purchase restrictions.
+    if(frame>=b.supplyAt && role->GetRegion() && !role->IsLoading() && !role->IsCasting() && !role->GetPendingSpell()){
+        b.supplyAt=frame+CONVERT_TIME(3000);
+        cqyh::supply::Refill(role,cqyh::supply::ReadOptions(role));
+    }
     // Assist packets must not bypass ownership while the player is moving.
     if(frame<b.manualUntil)return;
     if(b.manualResume) {
@@ -828,10 +853,6 @@ void CWsPrivilege::BattleFrame(CRole* role) {
     if(role->GetState()!=rsPlaying||role->IsLoading()||role->IsFreeMode()||frame<b.manualUntil
         ||role->IsCasting()||role->GetPendingSpell()||!role->GetRegion()
         ||role->GetTrade()->IsTrading()||role->GetStall()->GetStallState()!=essNotOpen)return;
-    if(frame>=b.supplyAt){
-        b.supplyAt=frame+CONVERT_TIME(3000);
-        cqyh::supply::Refill(role,cqyh::supply::ReadOptions(role));
-    }
     if(role->GetX()!=b.lastX||role->GetY()!=b.lastY){b.lastX=role->GetX();b.lastY=role->GetY();b.movedAt=frame;}
     if(!InHunt(b,role->GetX(),role->GetY())) {
         b.target=b.drop=0;

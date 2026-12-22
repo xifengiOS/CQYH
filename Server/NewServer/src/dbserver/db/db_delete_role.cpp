@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "db_delete_role.h"
 
-#define DELETE_ROLE "UPDATE role SET RoleDeleted = 1 WHERE RoleID = ?"
+#define DELETE_ROLE "UPDATE role SET RoleDeleted = 1 WHERE RoleID = ? AND RoleDeleted = 0 AND DeleteTime IS NOT NULL"
 
 CDBDeleteRole::CDBDeleteRole()
 {
@@ -54,7 +54,7 @@ BOOL CDBDeleteRole::UnInit()
 BOOL CDBDeleteRole::DoDeleteRole()
 {
     INT32 nRet = mysql_stmt_execute(m_stmt.get());
-    LOG_PROCESS_ERROR(nRet == 0);
+    LOG_PROCESS_ERROR(nRet == 0 && mysql_stmt_affected_rows(m_stmt.get()) == 1);
 
     return TRUE;
 

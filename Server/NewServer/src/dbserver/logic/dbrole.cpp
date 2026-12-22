@@ -117,6 +117,9 @@ void CDBRole::OnCreateRole()
     }
     else
     {
+        // Failed creates still own a freshly allocated buffer, but have no cache entry.
+        bRet = ClearCache(TRUE);
+        LOG_PROCESS_ERROR(bRet);
         bRet = m_dbuser->RemoveRole(this, TRUE);
         LOG_PROCESS_ERROR(bRet);
 
@@ -149,19 +152,24 @@ void CDBRole::OnUpdateRoleDeleteTime()
     m_dbtask = DB_TASK_FREE;
 
     dwRoleID = m_dwRoleID;
-
-    bRet = m_dbuser->RemoveRole(this, FALSE);
-    LOG_PROCESS_ERROR(bRet);
-
-    if (m_dwDeleteTime == 0)
     {
-        bRet = CDBMessageHandler::GetInstance().DoGTUnDeleteRoleAck(m_dbuser->m_dwClientSessionID, m_nResult, dwRoleID);
+        auto* user = m_dbuser;
+        const auto result = m_nResult;
+        const auto stamp = m_dwDeleteTime;
+        // Publish only committed state, never an optimistic slot reservation.
+        UINT8 pos = 0;
+        for (; pos < user->m_byRoleCount; ++pos)
+            if (user->m_pDBRole[pos] == this && user->m_dwRoleID[pos] == dwRoleID) break;
+        LOG_PROCESS_ERROR(pos < user->m_byRoleCount);
+        if (result == errSuccess) user->m_BaseData[pos].dwDeleteTime = stamp;
+        bRet = user->RemoveRole(this, FALSE);
         LOG_PROCESS_ERROR(bRet);
-    }
-    else
-    {
-        bRet = CDBMessageHandler::GetInstance().DoGTDeleteRoleAck(m_dbuser->m_dwClientSessionID, m_nResult, dwRoleID);
-        LOG_PROCESS_ERROR(bRet);
+        if (user->m_state == CDBUser::dusAuthed) {
+            auto& handler = CDBMessageHandler::GetInstance();
+            bRet = stamp ? handler.DoGTDeleteRoleAck(user->m_dwClientSessionID, result, dwRoleID)
+                         : handler.DoGTUnDeleteRoleAck(user->m_dwClientSessionID, result, dwRoleID);
+            LOG_PROCESS_ERROR(bRet);
+        }
     }
 
     return;
@@ -188,10 +196,16 @@ void CDBRole::OnDeleteRole()
 
     dwRoleID = m_dwRoleID;
 
-    bRet = m_dbuser->RemoveRole(this, TRUE);
-    LOG_PROCESS_ERROR(bRet);
-
-    bRet = CDBMessageHandler::GetInstance().DoMSDeleteRole(m_dbuser->m_dwClientSessionID, dwRoleID);
+    {
+        auto* user = m_dbuser;
+        const auto result = m_nResult;
+        bRet = user->RemoveRole(this, result == errSuccess);
+        LOG_PROCESS_ERROR(bRet);
+        if (result == errSuccess)
+            bRet = CDBMessageHandler::GetInstance().DoMSDeleteRole(user->m_dwClientSessionID, dwRoleID);
+        else if (user->m_state == CDBUser::dusAuthed)
+            bRet = CDBMessageHandler::GetInstance().DoGTForeverDeleteRoleAck(user->m_dwClientSessionID, result, dwRoleID);
+    }
     LOG_PROCESS_ERROR(bRet);
 
     return;

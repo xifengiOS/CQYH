@@ -297,6 +297,7 @@ void CCliMessageHandler::OnQueryRoleDetailedData(CRole* poRole, const char* pDat
                     info.m_byConSlot=CONSLOT_EQUIPPED;
                     info.m_byItemSlot=i;
                     info.m_nCurDur=info.m_nMaxDur=1000;
+                    if(i==NES_MAIN_HAND)cqyh::wolong::EquipWeapon(info,m.job);
                     if(id==4298 && i==0){info.m_wRune[0]=10361;info.m_wRune[1]=10382;}
                     items.push_back(info);
                 }
@@ -962,7 +963,8 @@ BOOL CCliMessageHandler::DoCharAppear(CCharacter* poCharacter, CRegion* poDestRe
 	nMaxHp = poCharacter->GetAttrList().GetAttr(catMaxHp);
 	pMsg->stAppearData.byLifePercent = nMaxHp > 0 ? (UINT8)(poCharacter->GetHp() * 100 / nMaxHp) : 0;
 
-	pMsg->stAppearData.byMountID = poCharacter->GetCurrentMountID();
+	pMsg->stAppearData.byMountID = cqyh::wolong::HumanId(poCharacter->GetObjID())
+		? 0 : poCharacter->GetCurrentMountID();
 	pMsg->stAppearData.wWingID = (UINT16)poCharacter->GetCurrentWingID();
 
     if (poCharacter->GetObjType() == otNpc)
@@ -1076,6 +1078,9 @@ Exit0:
 			CHAR_APPEAR_DATA& rAppearData = SyncCharList->astAppearData[nCount];
 
 			rAppearData.dwCharID = poNpc->GetObjID();
+			// The packet buffer is reused. Never inherit a rider from a previous region.
+			rAppearData.byMountID = cqyh::wolong::HumanId(rAppearData.dwCharID)
+				? 0 : poNpc->GetCurrentMountID();
 			rAppearData.byMoveState = poNpc->GetMoveState();
 			rAppearData.wCurrentX = ConvertCoordS2N(poNpc->GetX());
 			rAppearData.wCurrentY = ConvertCoordS2N(poNpc->GetY());
@@ -1336,6 +1341,7 @@ BOOL CCliMessageHandler::DoSyncNpcData(CRole* poRole, CNpc* poDataNpc, UINT32 dw
         // Display only. No player PK state or penalty is applied to a monster.
         out->dwPkValue=cqyh::wolong::IsLord(poDataNpc->GetNpcData()->nTemplateID)
             ? g_GWConfig.nRedNamePkValueLimit : 100;
+        out->byRefineFx=cqyh::wolong::WeaponPlus;
         for (int i=0;i<3;++i) out->anAvatar[i]=m.item[i];
         out->nMaxHp=poDataNpc->GetAttr(catMaxHp);
         out->nMaxMp=poDataNpc->GetAttr(catMaxMp);
@@ -1519,8 +1525,13 @@ BOOL CCliMessageHandler::DoSyncCharAuraBrief(CRole* poRole, CCharacter* poTarget
 	BOOL bNeedSend = FALSE;
 	G2C_SYNC_AURA_BRIEF* pMsg = NULL;
 	
-	LOG_PROCESS_ERROR(poRole);
 	LOG_PROCESS_ERROR(poTargetChar);
+    // A null recipient is reserved for a summoned beast's first attack.
+    if (!poRole) {
+        LOG_PROCESS_ERROR(poTargetChar->GetObjType() == otNpc && poTargetChar->GetRegion() && poTargetChar->GetHostID());
+        const auto type = static_cast<CNpc*>(poTargetChar)->GetPetType();
+        LOG_PROCESS_ERROR(type == 1 || type == 5 || type == 6 || type == 9);
+    }
 
 	pMsg = (G2C_SYNC_AURA_BRIEF*)m_poPacketAllocator->Alloc(sizeof(G2C_SYNC_AURA_BRIEF));
 	LOG_PROCESS_ERROR(pMsg);
@@ -1539,7 +1550,9 @@ BOOL CCliMessageHandler::DoSyncCharAuraBrief(CRole* poRole, CCharacter* poTarget
 
 	PROCESS_ERROR(bNeedSend);
 
-	nRetCode = m_poNotifier->SendToUser(poRole->GetSessionID(), (PACKET_BUFFER*)pMsg, sizeof(G2C_SYNC_AURA_BRIEF));
+    nRetCode = poRole
+        ? m_poNotifier->SendToUser(poRole->GetSessionID(), (PACKET_BUFFER*)pMsg, sizeof(G2C_SYNC_AURA_BRIEF))
+        : _Broadcast9Region(poTargetChar->GetRegion(), (PACKET_BUFFER*)pMsg, sizeof(G2C_SYNC_AURA_BRIEF));
 	LOG_PROCESS_ERROR(nRetCode);
 
 	return TRUE;

@@ -97,6 +97,9 @@ CDBRole* CDBRoleMgr::Pop()
         BOOL bRet = CBaseList::Remove(dbrole);
         LOG_PROCESS_ERROR(bRet);
     }
+    // An object returning from a delete task may still carry a different
+    // role's timestamp. Never project that timestamp into the new owner.
+    dbrole->m_dwDeleteTime = 0;
     return dbrole;
 
 Exit0:

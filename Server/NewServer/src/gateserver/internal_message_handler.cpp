@@ -1,4 +1,5 @@
 ﻿#include "stdafx.h"
+#include "../ws_role_slots.h"
 #include "internal_message_handler.h"
 
 #include "time_ex.h"
@@ -1690,12 +1691,26 @@ void CInternalMessageHandler::OnDBSyncRoleList(ISocketSession* pSocketSession, P
 	pSession = CGTSessionMgr::GetInstance().FindClientSession(pMsg->dwClientSessionID);
 	PROCESS_ERROR(pSession);
 	LOG_PROCESS_ERROR(pSession->eState == cssAuthed);
-	LOG_PROCESS_ERROR_RET_CODE(pMsg->nErrCode = errSuccess, pMsg->nErrCode);
-
-	CExternalMessageHandler::GetInstance().DoSyncRoleList(pMsg->dwClientSessionID, pMsg->byRoleCount, pMsg->BaseData);
-
-	pSession->byRoleCount = pMsg->byRoleCount;
+	LOG_PROCESS_ERROR_RET_CODE(pMsg->nErrCode == errSuccess, pMsg->nErrCode);
 	LOG_PROCESS_ERROR(pMsg->byRoleCount <= MAX_ROLE_PER_USER);
+	LOG_PROCESS_ERROR(dwSize >= sizeof(D2T_SYNC_ROLE_LIST) + pMsg->byRoleCount * sizeof(ROLE_DB_BASE_DATA));
+	// Use exactly the same visible slots for the client and the session.
+	{
+		cqyh::slots::Counts counts;
+		auto* rows = (ROLE_DB_BASE_DATA*)pMsg->BaseData;
+		UINT8 kept = 0;
+		for (UINT8 i=0; i<pMsg->byRoleCount; ++i) {
+			if (!counts.take(rows[i].dwDeleteTime != 0)) {
+				ERR("[RoleSlots] gate overflow role=%u; skipped", rows[i].dwRoleID);
+				continue;
+			}
+			if (kept != i) rows[kept] = rows[i];
+			++kept;
+		}
+		pMsg->byRoleCount = kept;
+	}
+	pSession->byRoleCount = pMsg->byRoleCount;
+	CExternalMessageHandler::GetInstance().DoSyncRoleList(pMsg->dwClientSessionID, pMsg->byRoleCount, pMsg->BaseData);
 
 	for (INT32 nIndex = 0; nIndex < pMsg->byRoleCount; nIndex++)
 	{
@@ -1732,7 +1747,7 @@ Exit0:
 
 	if (pSession && pSession->pSocketSession)
 	{
-		CExternalMessageHandler::GetInstance().DoErrorNotify(pMsg->dwClientSessionID, nResult, 0, 0);
+		CExternalMessageHandler::GetInstance().DoErrorNotify(pSession->dwSessionID, nResult, 0, 0);
 		nRetCode = pSession->pSocketSession->Close();
 		pSession->byShutDownType = csdtGT;
 		LOG_CHECK_ERROR(nRetCode);

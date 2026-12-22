@@ -2,9 +2,8 @@
 #include "ws_excellent_refine_npc.h"
 
 namespace cqyh::excellent_npc {
-inline void AddConfigured(int scene,const NPC_SINGLE_SPAWN_HEADER* native,
+inline void AddPlacement(const Placement& placement,int scene,const NPC_SINGLE_SPAWN_HEADER* native,
     std::array<bool,MAX_SINGLE_NPC_COUNT> used,std::map<INT32,std::vector<ADD_NPC_SPAWN_POINT>>& additions){
-    const auto& placement=Config();
     if(!placement.valid||!placement.enabled||placement.map!=scene)return;
     const auto* definition=CDataManager<NPC_DATA>::GetInstance().GetData(placement.id);
     if(!definition||!definition->bInvincible||!definition->bNeverBeHit){
@@ -38,5 +37,12 @@ inline void AddConfigured(int scene,const NPC_SINGLE_SPAWN_HEADER* native,
     point.bAutoSpawn=TRUE;point.bAutoRespawn=TRUE;point.bCanDropItem=FALSE;
     point.nSmallGroupID=point.nMediumGroupID=point.nLargeGroupID=-1;
     extra.push_back(point);
+}
+inline void AddConfigured(int scene,const NPC_SINGLE_SPAWN_HEADER* native,
+    std::array<bool,MAX_SINGLE_NPC_COUNT> used,std::map<INT32,std::vector<ADD_NPC_SPAWN_POINT>>& additions){
+    AddPlacement(Config(),scene,native,used,additions);
+    // Ground-checked service point near the Tucheng relay and event envoy.
+    constexpr Placement bowu{true,true,147,9672,118464,65984,6208,0};
+    AddPlacement(bowu,scene,native,used,additions);
 }
 }

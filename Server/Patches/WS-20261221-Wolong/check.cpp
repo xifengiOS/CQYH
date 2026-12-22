@@ -9,6 +9,13 @@ int main(){
  for(int i=0;i<100;i++){
   int tier=i/14,who=i==98?0:i==99?11:i%14;
   const auto& m=models[i];
+  constexpr int lo[]={54,54,54,54,68,81,108,135};
+  constexpr int hi[]={90,90,90,90,113,135,180,225};
+  assert(m.lo==lo[tier] && m.hi==hi[tier] && m.item[0]);
+  struct { unsigned char m_byLevelupTimes,m_byLevelupPhyPoint,m_byLevelupMagPoint,m_byLevelupTaoPoint; } weapon{};
+  EquipWeapon(weapon,m.job);
+  assert(weapon.m_byLevelupTimes==9 && weapon.m_byLevelupPhyPoint+weapon.m_byLevelupMagPoint+weapon.m_byLevelupTaoPoint==9);
+  assert(m.wing==(i==98?39523:i==99?39518:0));
   assert(m.rate==rates[tier] && m.job==who/2 && m.sex==1+who%2);
   for(int n=0;n<10000;n++){
    std::vector<int> a,b;

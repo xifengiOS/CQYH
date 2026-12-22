@@ -38,6 +38,7 @@ protected:
 private:
     BOOL m_bServerOK;
 
+    INT32 ChangeRoster(CDBRole* role, cqyh::slots::Op op, INT32 (CDBWorkerThread::*write)(CDBRole*));
     INT32 CreateRole(CDBRole* dbrole);
     INT32 DeleteRole(CDBRole* dbrole);
     INT32 UpdateRoleDeleteTime(CDBRole* dbrole);

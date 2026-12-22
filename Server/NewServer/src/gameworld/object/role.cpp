@@ -2244,9 +2244,16 @@ Exit0:
 #include "ws_bairi.inc"
 #include "ws_guild_services.inc"
 #include "ws_xiangmo.inc"
+#include "ws_town_exchange.inc"
 BOOL CRole::Interact(CNpc* poNpc)
 {
 #ifndef _ROBOT
+    if(cqyh::town_exchange::Handles(this,poNpc)){
+        if(CanInteract(poNpc)!=errSuccess)return FALSE;
+        memset(&m_InteractCtx,0,sizeof(m_InteractCtx));
+        m_dwInteractNpcID=poNpc->GetObjID();m_nInteractOption=0;poNpc->Stand(FALSE);
+        return cqyh::town_exchange::Talk(this,poNpc,0)==errSuccess;
+    }
     if(poNpc&&poNpc->GetNpcData()&&ws_guild_service::Handles(poNpc->GetNpcData()->nTemplateID)){
         if(CanInteract(poNpc)!=errSuccess)return FALSE;
         memset(&m_InteractCtx,0,sizeof(m_InteractCtx));
@@ -2436,6 +2443,8 @@ Exit0:
 INT32 CRole::SelectOption(INT32 nOption)
 {
 #ifndef _ROBOT
+    if(cqyh::town_exchange::IsOption(nOption))
+        return cqyh::town_exchange::Talk(this,CGameWorld::GetInstance().FindNpc(GetInteractNpc()),nOption);
     if(nOption>=ws_guild_service::Ask&&nOption<=ws_guild_service::Warehouse)
         return ws_guild_service::Talk(this,CGameWorld::GetInstance().FindNpc(GetInteractNpc()),nOption,m_nInteractOption);
 #endif

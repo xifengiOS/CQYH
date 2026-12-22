@@ -275,10 +275,31 @@ bool DeferManual(CRole* r,const ExternalMessage::C2G_CAST_SPELL_EX& request) {
     auto& s=Get(r);
     // Never run an assist from the manual-entry handler. Keep only a latest
     // manual request behind an automatic cast already in progress.
-    if(!s.pending && !(s.automatic && (r->IsCasting()||r->GetPendingSpell())))return false;
+    // 3010 has no native cache window. Preserve a real request received
+    // during another spell, whether the spell came from F12 or the keyboard.
+    // Do not turn a repeat of 3010 into a second attack after key release.
+    auto* current=r->GetCastingSpell()?r->GetCastingSpell():r->GetPendingSpell();
+    const bool blood=r->GetClass()==clsTaoist && request.wSpellID==3010 && request.dwTargetID;
+    if(blood && !s.pending && current && current->GetID()==3010 && !current->IsEmptyCast()
+        && request.dwTargetID==r->GetClientUploadTargetID()){
+        // A repeated key while 3010 itself owns the cast is not a new
+        // offensive action. Settle only a distinct prediction, never
+        // interrupt or complete the serial that is still dealing damage.
+        if(request.bySerial!=r->GetSpellSerial())
+            CCliMessageHandler::GetInstance().DoCastOver(r,3010,request.bySerial);
+        return true;
+    }
+    const bool resumeBlood=blood && current && current->GetID()!=3010 && !r->HasCachedSpell();
+    if(!s.pending && !resumeBlood && !(s.automatic && (r->IsCasting()||r->GetPendingSpell())))return false;
+    if(s.pending && blood && s.manual.wSpellID==3010 && s.manual.bySerial==request.bySerial){
+        // The same held key may be repeated until acknowledged. Do not
+        // acknowledge its live serial or extend the original deadline.
+        s.manual=request;
+        return true;
+    }
     if(s.pending)Complete(r,s);
     s.pending=true;s.manual=request;
-    s.expires=CGameWorld::GetInstance().GetGameFrame()+CONVERT_TIME(5000);
+    s.expires=CGameWorld::GetInstance().GetGameFrame()+CONVERT_TIME(blood?3000:5000);
     return true;
 }
 void Frame(CRole* r) {
@@ -291,6 +312,12 @@ void Frame(CRole* r) {
     auto& s=Get(r);
     const int now=CGameWorld::GetInstance().GetGameFrame();
     if(s.pending && now>=s.expires)Complete(r,s);
+    if(s.pending && r->GetClass()==clsTaoist && s.manual.wSpellID==3010){
+        auto* victim=CGameWorld::GetInstance().FindValidCharacter(s.manual.dwTargetID);
+        if(!victim || victim->IsDead() || victim->GetScene()!=r->GetScene() || r->GetFlag().CheckFlag(cfOnMount)
+            || r->GetMoveState()==CMS_WALK || r->GetMoveState()==CMS_RUN || r->GetMoveState()==CMS_MOVE)
+            Complete(r,s);
+    }
     if(r->IsCasting() || r->GetPendingSpell())return;
     const bool completedAutomatic=s.automatic;s.automatic=false;
     if(s.pending) {

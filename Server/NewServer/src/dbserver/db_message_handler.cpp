@@ -1016,13 +1016,15 @@ void CDBMessageHandler::OnMSCanDeleteRoleAck(PACKET_BUFFER* pPacketBuffer, UINT3
         bRet = rolemgr.Pop(dbrole);
         LOG_PROCESS_ERROR(bRet);
 
-        basedata->dwDeleteTime = (UINT32)time(NULL);
-
-        dbrole->m_dwDeleteTime = basedata->dwDeleteTime;
+        dbrole->m_dwDeleteTime = (UINT32)time(NULL);
         dbrole->m_dbtask = CDBRole::DB_TASK_UPDATE_ROLE_DELETE_TIME;
         dbuser->m_dbstate = CDBUser::dtsUpdatingRoleDeleteTime;
         bRet = dbserver.m_threads[pMsg->dwClientSessionID % dbserver.m_dwThreadCount].AddRoleDbTask(dbrole);
-        LOG_PROCESS_ERROR(bRet);
+        if (!bRet) {
+            dbrole->m_nResult = errDatabase;
+            dbrole->OnUpdateRoleDeleteTime();
+            return;
+        }
     }
     else
     {
@@ -1032,16 +1034,18 @@ void CDBMessageHandler::OnMSCanDeleteRoleAck(PACKET_BUFFER* pPacketBuffer, UINT3
         basedata = &dbuser->m_BaseData[rolepos];
         LOG_PROCESS_ERROR(basedata->dwDeleteTime == 0);
 
-        basedata->dwDeleteTime = (UINT32)time(NULL);
-
         dbuser->m_pDBRole[rolepos] = dbrole;
         dbrole->m_dwRoleID = pMsg->dwRoleID;
-        dbrole->m_dwDeleteTime = basedata->dwDeleteTime;
+        dbrole->m_dwDeleteTime = (UINT32)time(NULL);
         dbrole->m_dbuser = dbuser;
         dbrole->m_dbtask = CDBRole::DB_TASK_UPDATE_ROLE_DELETE_TIME_WITHOUT_DATA;
         dbuser->m_dbstate = CDBUser::dtsUpdatingRoleDeleteTime;
         bRet = dbserver.m_threads[pMsg->dwClientSessionID % dbserver.m_dwThreadCount].AddRoleDbTask(dbrole);
-        LOG_PROCESS_ERROR(bRet);
+        if (!bRet) {
+            dbrole->m_nResult = errDatabase;
+            dbrole->OnUpdateRoleDeleteTime();
+            return;
+        }
     }
 
     DB_SYS_LOG_SUCCESS(dbuser);
@@ -1234,6 +1238,7 @@ void CDBMessageHandler::OnGSLoadLockRoleData(PACKET_BUFFER* pPacketBuffer, UINT3
     }
     LOG_PROCESS_ERROR(rolepos<dbuser->m_byRoleCount);
 
+    LOG_PROCESS_ERROR(dbuser->m_BaseData[rolepos].dwDeleteTime == 0);
     dbrole = rolemgr.GetDBRoleByID(pMsg->dwRoleID);
     LOG_PROCESS_ERROR(dbrole == dbuser->m_pDBRole[rolepos]);
     if (dbrole)
@@ -1466,6 +1471,25 @@ void CDBMessageHandler::OnGTQueryRoleList(PACKET_BUFFER* pPacketBuffer, UINT32 d
         bRet = usermgr.AddToSessionIDMap(dbuser);
         LOG_PROCESS_ERROR(bRet);
 
+        // A new session must see committed changes (including maintenance).
+        // Never detach a role while a previous save/unlock is still in flight.
+        if (dbuser->m_bRoleListCached || dbuser->m_byRoleCount)
+        {
+            bool ready = !dbuser->m_pPlayingRole;
+            for (UINT8 i=0; i<dbuser->m_byRoleCount; ++i) {
+                auto* role = dbuser->m_pDBRole[i];
+                if (role && (role->m_dbtask != CDBRole::DB_TASK_FREE ||
+                             role->m_lockstate != CDBRole::LOCK_STATE_UNLOCKED)) ready = false;
+            }
+            if (ready) {
+                dbuser->m_state = CDBUser::dusLogout;
+                bRet = dbuser->RemoveAllRoles();
+                dbuser->m_state = CDBUser::dusAuthed;
+                LOG_PROCESS_ERROR(bRet);
+            } else {
+                LOG_PROCESS_ERROR(dbuser->m_bRoleListCached);
+            }
+        }
         if (dbuser->m_bRoleListCached)
         {
             bRet = CDBMessageHandler::GetInstance().DoGTSyncRoleList(dbuser);
@@ -1579,7 +1603,11 @@ void CDBMessageHandler::OnGTCreateRole(PACKET_BUFFER* pPacketBuffer, UINT32 dwSi
     dbrole->m_dbtask = CDBRole::DB_TASK_CREATE_ROLE;
     dbuser->m_dbstate = CDBUser::dtsCreating;
     bRet = dbserver.m_threads[pMsg->dwClientSessionID % dbserver.m_dwThreadCount].AddRoleDbTask(dbrole);
-    LOG_PROCESS_ERROR(bRet);
+    if (!bRet) {
+        dbrole->m_nResult = errDatabase;
+        dbrole->OnCreateRole();
+        return;
+    }
 
 	DB_SYS_LOG_SUCCESS(dbuser);
     return;
@@ -1689,13 +1717,16 @@ void CDBMessageHandler::OnGTUnDeleteRole(PACKET_BUFFER* pPacketBuffer, UINT32 dw
         bRet = rolemgr.Pop(dbrole);
         LOG_PROCESS_ERROR(bRet);
 
-        basedata->dwDeleteTime = 0;
 
         dbrole->m_dwDeleteTime = 0;
         dbrole->m_dbtask = CDBRole::DB_TASK_UPDATE_ROLE_DELETE_TIME;
         dbuser->m_dbstate = CDBUser::dtsUpdatingRoleDeleteTime;
         bRet = dbserver.m_threads[pMsg->dwClientSessionID % dbserver.m_dwThreadCount].AddRoleDbTask(dbrole);
-        LOG_PROCESS_ERROR(bRet);
+        if (!bRet) {
+            dbrole->m_nResult = errDatabase;
+            dbrole->OnUpdateRoleDeleteTime();
+            return;
+        }
     }
     else
     {
@@ -1705,7 +1736,6 @@ void CDBMessageHandler::OnGTUnDeleteRole(PACKET_BUFFER* pPacketBuffer, UINT32 dw
         basedata = &dbuser->m_BaseData[rolepos];
         LOG_PROCESS_ERROR(basedata->dwDeleteTime != 0);
 
-        basedata->dwDeleteTime = 0;
 
         dbuser->m_pDBRole[rolepos] = dbrole;
         dbrole->m_dwRoleID = pMsg->dwRoleID;
@@ -1714,7 +1744,11 @@ void CDBMessageHandler::OnGTUnDeleteRole(PACKET_BUFFER* pPacketBuffer, UINT32 dw
         dbrole->m_dbtask = CDBRole::DB_TASK_UPDATE_ROLE_DELETE_TIME_WITHOUT_DATA;
         dbuser->m_dbstate = CDBUser::dtsUpdatingRoleDeleteTime;
         bRet = dbserver.m_threads[pMsg->dwClientSessionID % dbserver.m_dwThreadCount].AddRoleDbTask(dbrole);
-        LOG_PROCESS_ERROR(bRet);
+        if (!bRet) {
+            dbrole->m_nResult = errDatabase;
+            dbrole->OnUpdateRoleDeleteTime();
+            return;
+        }
     }
 
     DB_SYS_LOG_SUCCESS(dbuser);
@@ -1754,6 +1788,7 @@ void CDBMessageHandler::OnGTForeverDeleteRole(PACKET_BUFFER* pPacketBuffer, UINT
     }
     LOG_PROCESS_ERROR(rolepos < dbuser->m_byRoleCount);
 
+    LOG_PROCESS_ERROR(dbuser->m_BaseData[rolepos].dwDeleteTime != 0);
     dbrole = rolemgr.GetDBRoleByID(pMsg->dwRoleID);
     LOG_PROCESS_ERROR(dbrole == dbuser->m_pDBRole[rolepos]);
 
@@ -1772,7 +1807,11 @@ void CDBMessageHandler::OnGTForeverDeleteRole(PACKET_BUFFER* pPacketBuffer, UINT
         dbrole->m_dbtask = CDBRole::DB_TASK_DELETE_ROLE;
         dbuser->m_dbstate = CDBUser::dtsDeleting;
         bRet = dbserver.m_threads[pMsg->dwClientSessionID % dbserver.m_dwThreadCount].AddRoleDbTask(dbrole);
-        LOG_PROCESS_ERROR(bRet);
+        if (!bRet) {
+            dbrole->m_nResult = errDatabase;
+            dbrole->OnDeleteRole();
+            return;
+        }
     }
     else
     {
@@ -1785,7 +1824,11 @@ void CDBMessageHandler::OnGTForeverDeleteRole(PACKET_BUFFER* pPacketBuffer, UINT
         dbrole->m_dbtask = CDBRole::DB_TASK_DELETE_ROLE_WITHOUT_DATA;
         dbuser->m_dbstate = CDBUser::dtsDeleting;
         bRet = dbserver.m_threads[pMsg->dwClientSessionID % dbserver.m_dwThreadCount].AddRoleDbTask(dbrole);
-        LOG_PROCESS_ERROR(bRet);
+        if (!bRet) {
+            dbrole->m_nResult = errDatabase;
+            dbrole->OnDeleteRole();
+            return;
+        }
     }
 
     DB_SYS_LOG_SUCCESS(dbuser);
