@@ -7,6 +7,7 @@ class CSpellInstance;
 namespace cqyh { namespace taoist {
 // Called only from native modifier268 after normal cast validation and cost.
 int OnCast(CCharacter* caster, int family, int phase);
+bool MoonBlocked(CRole* owner, int& remaining);
 bool PreparePhantomSwap(CCharacter* caster, CSpellInstance* spell);
 bool IsPhantomSwap(CSpellInstance* spell);
 void AdjustDamage(CBullet* bullet);

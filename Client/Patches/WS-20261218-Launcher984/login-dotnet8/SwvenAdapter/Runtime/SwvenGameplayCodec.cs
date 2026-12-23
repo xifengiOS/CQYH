@@ -32,6 +32,7 @@ static class SwvenGameplayCodec
         [611]=new(611,3,"guild application notification"),
         [623]=new(623,27,"joined guild notification"),
         [134]=new(135,2,"repair feedback"),
+        [344]=new(347,3,"durability oil result"),
         [137]=new(138,4,"container capacity change"),
         [164]=new(166,6,"quest accepted"),
         [165]=new(167,10,"quest abandoned"),
@@ -178,6 +179,7 @@ static class SwvenGameplayCodec
         if(SwvenCommerceCodec.TryDown(b,out result,out reason))return true;
         if(Fixed.TryGetValue(op,out var rule)) {
             Require(b.Length==rule.Length,"Fixed source boundary "+op);
+            if(op==344 && b[2]>1){reason="invalid durability oil result";return false;}
             if(op==916){Require(b.Slice(2,8).IndexOfAnyExcept((byte)0)<0,"TopGrade reserved prefix");Require(U16(b,10)!=0||U16(b,12)!=0||U16(b,14)!=0||U16(b,16)!=0||U16(b,18)!=0,"Empty paid TopGrade preview");}
             if(op==77&&!Shared(b[2])){reason="attribute semantics differ";return false;}
             // The complete frame is already consumed. Isolate just this snapshot
@@ -479,6 +481,10 @@ static class SwvenGameplayCodec
             break;
         case 519:Require(clear.Length==44&&U32(clear,8)!=0,"Team leader");break;
         case 521:Require(clear.Length==7&&U32(clear,2)!=0&&clear[6] is >=1 and <=3,"Team invitation");break;
+        // Repair oil: live F4 00 00 00 targets the equipped weapon. WS expects 242.
+        case 244:
+            if(clear[2]>1){meaning="invalid durability oil container";return false;}
+            target=242;break;
         case 240:
             Require(clear.Length==8&&U32(clear,2)!=0&&clear[6]<=1&&clear[7]<=1,"Team answer");
             target=238;break;

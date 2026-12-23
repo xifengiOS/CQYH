@@ -25,6 +25,26 @@ public sealed class ConsoleFeatureTests:IDisposable
         Assert.True(CommandSettings.Read(file).AllowPlayers);CommandSettings.Save(file,false,new[]{"测试GM"});
         var value=CommandSettings.Read(file);Assert.False(value.AllowPlayers);Assert.Equal(new[]{"测试GM"},value.Gms);Assert.Contains("Other=42",File.ReadAllText(file));
     }
+    [Fact]public void Command_permission_reopens_in_same_zone_and_preserves_roster()
+    {
+        var file=Path.Combine(root,"msconfig.lua");
+        const string prefix="--[[ bGmComandEnable = false, GmRoleName = {} ]]\r\n-- bGmComandEnable = true,\r\nServerConfig.CC = { bGmComandEnable = ";
+        const string suffix=", GmRoleName = {szRoleName0=\"GM--01\"}, Other=42 };\r\n";
+        File.WriteAllText(file,prefix+"false"+suffix,Encoding.UTF8);
+        var original=File.ReadAllBytes(file);
+        var names=CommandSettings.Read(file).Gms;
+        Assert.Equal(new[]{"GM--01"},names);
+        Assert.False(CommandSettings.Save(file,false,names).AllowPlayers);
+        Assert.Equal(prefix+"true"+suffix,File.ReadAllText(file));
+        Assert.False(CommandSettings.Read(file).AllowPlayers);
+        CommandSettings.Save(file,true,names);
+        Assert.True(CommandSettings.Read(file).AllowPlayers);
+        Assert.Equal(original,File.ReadAllBytes(file));
+        File.AppendAllText(file,"\nbGmComandEnable = true,");
+        var duplicate=File.ReadAllBytes(file);
+        Assert.Throws<InvalidDataException>(()=>CommandSettings.Save(file,false,names));
+        Assert.Equal(duplicate,File.ReadAllBytes(file));
+    }
     [Fact]public void Gm_rejects_lua_injection_and_too_many_names()
     {
         var file=Path.Combine(root,"ms.lua");Assert.Throws<ArgumentException>(()=>CommandSettings.Save(file,true,new[]{"x\";bad"}));Assert.Throws<ArgumentException>(()=>CommandSettings.Save(file,true,Enumerable.Range(0,11).Select(i=>"GM"+i)));Assert.Throws<ArgumentException>(()=>CommandSettings.Save(file,false,Array.Empty<string>()));

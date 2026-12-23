@@ -336,9 +336,9 @@ int main(){
   Check(converted.status==Status::Ok,"five-attribute native record accepted");
   for(int i=0;i<5;++i)Check(converted.bytes[52+i]==(i==kind?1:0),"cross-class upgrade reaches correct WS attribute");
  }
- for(unsigned id=99999100;id<=99999118;++id){
+ for(unsigned id=99999100;id<=99999121;++id){
   auto record=nonempty;for(unsigned a=0;a<4;++a)record[6+9+a]=static_cast<std::uint8_t>(id>>(8*a));record[6+13]=6;record[6+14]=0;
-  auto settings=cfg;settings.isEquipmentTemplate=[](std::uint32_t value){return value>=99999100&&value<=99999118;};
+  auto settings=cfg;settings.isEquipmentTemplate=[](std::uint32_t value){return value>=99999100&&value<=99999121;};
   auto wire=EncodeOutbound(record,"test",settings);Check(wire.status==Status::Ok&&wire.bytes[23]==0&&wire.bytes[24]==15&&Get(wire.bytes,19,4)==id,"wargear delta maps recovery storage to actual WS equipment15");
   auto snapshot=equips;std::copy(record.begin()+6,record.end(),snapshot.begin()+sizeof(ExternalMessage::G2C_SYNC_ROLE_EQUIP_DATA));auto detail=EncodeOutbound(snapshot,"test",settings);
   Check(detail.status==Status::Ok&&detail.bytes[54]==0&&detail.bytes[55]==15,"wargear role panel35 snapshot uses same slot as item delta");

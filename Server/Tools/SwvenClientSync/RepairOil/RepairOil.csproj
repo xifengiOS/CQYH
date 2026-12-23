@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LauncherRoot>$(MSBuildThisFileDirectory)../../../../Client/Patches/WS-20261218-Launcher984/login-dotnet8</LauncherRoot>
+    <RuntimeRoot>$(LauncherRoot)/SwvenAdapter/Runtime</RuntimeRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(RuntimeRoot)/*.cs" Exclude="$(RuntimeRoot)/Program.cs;$(RuntimeRoot)/RefineWindow.cs;$(RuntimeRoot)/RefineLabels.cs" />
+    <Compile Include="$(RuntimeRoot)/CursorReference/*.cs" Exclude="$(RuntimeRoot)/CursorReference/NativeDllInjector.cs" />
+    <Compile Include="$(LauncherRoot)/Wushuang.Launcher.Core/src/ShippingApproval.cs;$(LauncherRoot)/Wushuang.Launcher.Core/src/SwvenPakApproval.cs;$(LauncherRoot)/Wushuang.Launcher.Core/src/SwvenPakArchive.cs" />
+    <EmbeddedResource Include="$(SwvenTables)" LogicalName="Swven.ResourceTables" />
+  </ItemGroup>
+  <Target Name="ValidateTestInputs" BeforeTargets="PrepareForBuild" Condition="!Exists(&apos;$(SwvenTables)&apos;)">
+    <Error Text="Specify -p:SwvenTables=.../SwvenAdapter/payload/keys/swven_multi_tables.bin from the local build." />
+  </Target>
+</Project>

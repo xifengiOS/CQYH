@@ -127,11 +127,10 @@ void MoonAttributes(CNpc* npc,CRole* owner)
     if(npc->GetHp()>npc->GetAttr(catMaxHp))npc->SetHp(npc->GetAttr(catMaxHp));
 }
 const int PhantomSwapFlag=29; // private cast flag; live MDF unused for Char268 trees.
-bool PhantomEligible(CRole* owner,CSpellInstance* spell)
+bool PhantomEligible(CRole* owner)
 {
-    if(!owner || !spell || spell->GetID()!=3024 || spell->GetRuneSlot()!=1)return false;
     CNpc* pet=FindOwnedPet(owner,2482,11);
-    if(!pet || pet->GetScene()!=owner->GetScene())return false;
+    if(!IsMoon(pet) || pet->GetPetType()!=11 || pet->GetScene()!=owner->GetScene())return false;
     return g_Abs(pet->GetX()-owner->GetX())<=8*GRID_WIDTH && g_Abs(pet->GetY()-owner->GetY())<=8*GRID_WIDTH;
 }
 int MoonSwap(CRole* owner,CSpellInstance* spell,CNpc* pet)
@@ -803,21 +802,27 @@ void DomainRuneAfterDamage(CBullet* bullet)
 }
 } // namespace
 
+// Reject repeated manual requests before either assist queue sees them.
+bool MoonBlocked(CRole* owner, int& remaining)
+{
+    remaining=0;
+    CSpell* spell=Learned(owner,3024);
+    if(!spell || owner->IsDead() || owner->IsLoading() || owner->IsFreeMode())return false;
+    if(spell->GetRuneSlot()==1 && PhantomEligible(owner))return false;
+    remaining=owner->GetCoolDown().GetRemainFrm(MakeCoolDownID(COOLDOWN_SPELL,3024));
+    if(remaining>0)return true;
+    for(int i=0;i<owner->GetPetCount();++i){
+        auto* pet=CGameWorld::GetInstance().FindNpc(owner->GetPetNpcID(i));
+        if(IsMoon(pet) && !pet->IsDead() && pet->GetHostID()==owner->GetObjID())return true;
+    }
+    return false;
+}
 bool PreparePhantomSwap(CCharacter* caster,CSpellInstance* spell)
 {
     if(!caster || caster->GetObjType()!=otRole || !spell)return false;
     CRole* owner=static_cast<CRole*>(caster);
     if(owner->GetClass()!=clsTaoist || !spell || spell->GetID()!=3024 || spell->GetRuneSlot()!=1)return false;
-    CNpc* pet=nullptr;
-    for(int i=0;i<owner->GetPetCount();++i)
-    {
-        CNpc* candidate=CGameWorld::GetInstance().FindNpc(owner->GetPetNpcID(i));
-        if(!candidate || candidate->IsDead() || !candidate->GetPetAliveFrm() || candidate->GetHostID()!=owner->GetObjID())continue;
-        if(candidate->GetNpcData() && candidate->GetNpcData()->nTemplateID==2482 && candidate->GetPetType()==11)
-        {pet=candidate;break;}
-    }
-    if(!pet || pet->GetScene()!=owner->GetScene())return false;
-    if(g_Abs(pet->GetX()-owner->GetX())>8*GRID_WIDTH || g_Abs(pet->GetY()-owner->GetY())>8*GRID_WIDTH)return false;
+    if(!PhantomEligible(owner))return false;
     spell->GetFlagBits().SetFlag(29);
     // Recast swap must not restart the long summon CD; keep amulet/MP costs.
     spell->SetAttr(satSelfCoolDown,0);

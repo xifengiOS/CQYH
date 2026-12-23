@@ -20,6 +20,7 @@
 #include "game_world.h"
 #include "role.h"
 #include "taoist_skills.h"
+#include "chat_def.h"
 #include "spell_data.h"
 #include "spell.h"
 #include "spell_config.h"
@@ -57,6 +58,28 @@ void CCliMessageHandler::OnCastSpellEx(CRole* poRole, const char* pData)
     // A redundant summon must acknowledge only itself. Once it reaches
     // DeferManual it can evict the player's queued spell during an assist.
     const int summonID = selfKey->wSpellID;
+    if(summonID==3024 && poRole->GetClass()==clsTaoist)
+    {
+        int remaining=0;
+        if(cqyh::taoist::MoonBlocked(poRole,remaining))
+        {
+            DoCastOver(poRole,summonID,selfKey->bySerial);
+            // Settle every serial. Throttle only the hint and cooldown refresh.
+            struct Hint { UINT32 role; INT64 next; };
+            static Hint hints[1024]={};
+            const UINT32 role=poRole->GetObjID();
+            auto& hint=hints[role%1024];
+            const INT64 now=CGameWorld::GetInstance().GetGameFrame();
+            if(hint.role!=role || now>=hint.next)
+            {
+                hint={role,now+GAME_FPS};
+                if(remaining>0)DoAddCooldown(poRole,MakeCoolDownID(COOLDOWN_SPELL,3024),remaining);
+                const char* text=reinterpret_cast<const char*>(u8"月灵还没准备好");
+                DoChatMessage(poRole->GetSessionID(),"",0,role,cltTvShow,text,static_cast<INT32>(strlen(text)+1));
+            }
+            return;
+        }
+    }
     if ((summonID == 3003 || summonID == 3008) && poRole->GetClass() == clsTaoist &&
         !poRole->IsFreeMode() && !poRole->IsDead() && !poRole->IsLoading() && poRole->GetPetCount() >= 2)
     {

@@ -1,6 +1,7 @@
 #include "ws_rune_scope_policy.h"
 #include "stdafx.h"
 #include "item_mgr.h"
+#include "ws_wargear_energy.h"
 #include "server_config.h"
 #include "data_manager.h"
 #include "item.h"
@@ -177,6 +178,9 @@ Item* CItemMgr::LoadItem(const ItemInfo& iteminfo)
 
     item->m_pTemplate = itemdata;
     item->m_iteminfo = iteminfo;
+    if (itemdata->m_byDurType == DURTYPE_USE)
+        cqyh::wargear::NormalizeLegacyEnergy(iteminfo.m_nTemplateID, itemdata->m_nDur,
+            item->m_iteminfo.m_nCurDur, item->m_iteminfo.m_nMaxDur);
     item->m_bAttrEffective = FALSE;
 
     return item;

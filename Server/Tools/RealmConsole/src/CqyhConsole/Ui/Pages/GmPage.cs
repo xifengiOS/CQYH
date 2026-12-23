@@ -16,6 +16,58 @@ public sealed class GmPage:PageBase
     {
         Add(Theme.Hint("使用服务端已有 bGmComandEnable 和 GmRoleName 配置；GM按游戏角色名匹配。关闭普通玩家命令后仅名单内角色可通过这层检查。保存自动备份，正常重启后生效。"));
         status=Add(new Label{AutoSize=true,MaximumSize=new Size(1000,0)});Add(allow);
+        var commandStatus=Add(new Label{AutoSize=true});
+        var load=Theme.Ghost("重新读取命令权限");
+        var save=Theme.Ok("保存命令权限和GM名单");
+        Add(ButtonRow(save,load));
+        Add(new Label{Text="GM角色名：每行一个，最多10个。",AutoSize=true});
+        Add(names);
+        var path=CommandSettings.PathFor(App.Settings);
+        void ShowAccess(CommandAccess value)
+        {
+            allow.Checked=value.AllowPlayers;
+            names.Lines=value.Gms;
+            commandStatus.Text=(value.AllowPlayers?"已保存：允许普通玩家使用命令":"已保存：仅限GM名单")+"。正常重启服务后生效。"+path;
+        }
+        void LoadAccess()
+        {
+            try { ShowAccess(CommandSettings.Read(path)); save.Enabled=true; }
+            catch(Exception e) { save.Enabled=false; commandStatus.Text="读取命令权限失败："+e.Message; }
+        }
+        void MarkChanged(object? sender, EventArgs args) =>
+            commandStatus.Text="命令权限或名单尚未保存，请点击下方“保存命令权限和GM名单”。";
+        allow.CheckedChanged+=MarkChanged;
+        names.TextChanged+=MarkChanged;
+        load.Click+=(_,_)=>LoadAccess();
+        save.Click+=(_,_)=>{
+            try {
+                if(path!=CommandSettings.PathFor(App.Settings))throw new InvalidOperationException("区服已切换，请重新打开此页。");
+                ShowAccess(CommandSettings.Save(path,allow.Checked,names.Lines));
+                App.AppendRun(commandStatus.Text);
+            } catch(Exception e) { MessageBox.Show(this,e.Message,"命令权限保存失败"); }
+        };
+        LoadAccess();
+        var payRate=new NumericUpDown{Minimum=1,Maximum=1000,Value=1,Width=90};
+        var saveRate=Theme.Ok("保存元宝比例");
+        var ratePath=Path.Combine(App.Settings.SettingDir,"ws_yuanbao_rate.txt");
+        try{
+            if(File.Exists(ratePath))payRate.Value=int.Parse(File.ReadAllText(ratePath).Trim());
+        }catch(Exception){status.Text="请检查元宝比例文件";payRate.Enabled=false;}
+        Add(Theme.Hint("买元宝 · 最低 30 元。每 1 元兑换的元宝数，保存后只影响新订单。首次使用请先保存。"));
+        var rateRow=new FlowLayoutPanel{AutoSize=true,WrapContents=false};
+        rateRow.Controls.Add(payRate);rateRow.Controls.Add(saveRate);Add(rateRow);
+        saveRate.Click+=(_,_)=>{
+            try{
+                if(!payRate.Enabled || !Directory.Exists(App.Settings.SettingDir) ||
+                   ratePath!=Path.Combine(App.Settings.SettingDir,"ws_yuanbao_rate.txt"))
+                    throw new InvalidOperationException("请核对当前区服配置目录和元宝比例文件");
+                var temp=ratePath+"."+Guid.NewGuid().ToString("N")+".tmp";
+                File.WriteAllText(temp,((int)payRate.Value).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                if(File.Exists(ratePath))File.Replace(temp,ratePath,ratePath+".bak");
+                else File.Move(temp,ratePath);
+                status.Text=$"已保存充值比例，1 元兑换 {payRate.Value} 元宝";
+            }catch(Exception ex){MessageBox.Show(this,ex.Message,"元宝比例保存失败");}
+        };
         Add(testMode);Add(level55);
         var saveTest=Theme.Ok("保存新角色设置");saveTest.Click+=(_,_)=>{
             try{if(NewRoleTestMode.Read(App.Settings)!=testMode.Checked)NewRoleTestMode.Save(App.Settings,testMode.Checked);
@@ -62,13 +114,8 @@ public sealed class GmPage:PageBase
             try{var rates=weaponRateRows.Select(row=>(int)row.Controls.OfType<RadioButton>().Single(b=>b.Checked).Tag!).ToArray();WeaponUpgradeRates.Save(App.Settings,new(weaponRateEnabled.Checked,rates));status.Text="三爷升级成功率已备份保存，下一次取回判定生效。";App.AppendRun(status.Text);}
             catch(Exception e){MessageBox.Show(this,e.Message,"升级概率未保存");}
         };Add(ButtonRow(saveWeapon));
-        Add(new Label{Text="GM角色名：每行一个，最多10个。添加或移除后点击保存。",AutoSize=true});Add(names);
-        var load=Theme.Ghost("重新读取");load.Click+=(_,_)=>LoadData();
-        var save=Theme.Ok("保存命令权限和GM名单");save.Click+=(_,_)=>{
-            try{CommandSettings.Save(CommandSettings.PathFor(App.Settings),allow.Checked,names.Lines);App.AppendRun("已保存普通玩家命令开关与GM角色名单；重启后生效");status.Text="保存成功，已自动备份；正常重启后生效。";}
-            catch(Exception ex){MessageBox.Show(this,ex.Message,"保存失败");}
-        };Add(ButtonRow(load,save));LoadData();
+        LoadData();
     }
-    void LoadData(){try{var p=CommandSettings.PathFor(App.Settings);var v=CommandSettings.Read(p);allow.Checked=v.AllowPlayers;testMode.Checked=NewRoleTestMode.Read(App.Settings);level55.Checked=NewRoleTestMode.ReadLevel55(App.Settings);autoLearn.Checked=AutoLearnSkills.Read(App.Settings);var privilege=PrivilegePrice.ReadOptions(App.Settings);privilegePrice.Text=privilege.Price.ToString();privilegeDays.Value=privilege.Days;var weapon=WeaponUpgradeRates.Read(App.Settings);weaponRateEnabled.Checked=weapon.Enabled;for(int i=0;i<7;i++){weaponRateRows[i].Enabled=weapon.Enabled;foreach(var b in weaponRateRows[i].Controls.OfType<RadioButton>())b.Checked=(int)b.Tag! == weapon.Percent[i];}names.Lines=v.Gms;status.Text=p;}catch(Exception e){status.Text=e.Message;}}
+    void LoadData(){try{testMode.Checked=NewRoleTestMode.Read(App.Settings);level55.Checked=NewRoleTestMode.ReadLevel55(App.Settings);autoLearn.Checked=AutoLearnSkills.Read(App.Settings);var privilege=PrivilegePrice.ReadOptions(App.Settings);privilegePrice.Text=privilege.Price.ToString();privilegeDays.Value=privilege.Days;var weapon=WeaponUpgradeRates.Read(App.Settings);weaponRateEnabled.Checked=weapon.Enabled;for(int i=0;i<7;i++){weaponRateRows[i].Enabled=weapon.Enabled;foreach(var b in weaponRateRows[i].Controls.OfType<RadioButton>())b.Checked=(int)b.Tag! == weapon.Percent[i];}}catch(Exception e){status.Text=e.Message;}}
     public override void Bind(RuntimeSnapshot s){}
 }

@@ -1,10 +1,11 @@
 #pragma once
 #include "char_def.h"
 namespace cqyh { namespace wargear {
-constexpr bool Equipment(int id){return id>=99999100&&id<=99999118;}
+constexpr bool Equipment(int id){return id>=99999100&&id<=99999121;}
 constexpr bool ClassAllowed(int id,int cls){
  if(id==422)return cls==clsWarrior; // Legacy level-one blood stone, not shared HP/MP stone421.
  if(!Equipment(id))return true;
+ if(id>=99999119)return cls==clsSorcerer;
  if(id==99999118)return cls>=0&&cls<7;
  constexpr int classes[]={clsWarrior,clsWarrior,clsMage,clsMage,clsTaoist,clsTaoist,clsRogue,clsRogue,clsArcher,clsArcher,clsSpear,clsSpear,clsWarrior,clsMage,clsTaoist,clsRogue,clsArcher,clsSpear};
  return cls==classes[id-99999100];
@@ -15,7 +16,8 @@ constexpr Effect Data(int id){
  if(id==99999100||id==99999101)e.hp=10;
  if(id==99999102||id==99999103)e.mp=15;
  if(id==99999110||id==99999111){e.hp=10;e.mp=10;}
- if(id>=99999112&&id<=99999117){e.hp=15;e.mp=21;}
+ if(id==99999119||id==99999120){e.hp=10;e.mp=15;}
+ if((id>=99999112&&id<=99999117)||id==99999121){e.hp=15;e.mp=21;}
  if(id==99999118){e.hp=10;e.mp=15;e.tao=true;e.arrow=true;}
  if(id==99999104||id==99999105||id==99999114)e.tao=true;
  if(id==99999108||id==99999109||id==99999116)e.arrow=true;
