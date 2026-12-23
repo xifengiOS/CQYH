@@ -183,7 +183,7 @@ internal sealed class CloudInstall(string root,Share share)
             catch(Exception e)when(e is not OutOfMemoryException && !ct.IsCancellationRequested)
             {
                 if(e is InvalidDataException && File.Exists(stage))File.Delete(stage);
-                if(attempt>=3)throw;
+                if(attempt>=3 || e is UpdateSourceException {Code:"U18"})throw;
                 await Task.Delay(700<<attempt,ct);
             }
         }
@@ -191,7 +191,7 @@ internal sealed class CloudInstall(string root,Share share)
     internal async Task InstallAsync(List<CloudFile> changes,Func<bool> busy,Action<long,long> progress,CancellationToken ct)
     {
         if(changes.Count==0)return;
-        if(busy())throw new InvalidOperationException("请先退出游戏");
+        if(busy())throw new IOException("请先退出游戏");
         Directory.CreateDirectory(Safe(".cqyh/partials"));
         using var gate=new FileStream(Safe(".cqyh/install.lock"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.None);
         var index=await LocateAsync(changes,ct);
@@ -216,7 +216,7 @@ internal sealed class CloudInstall(string root,Share share)
         });
         progress(total,total);
         ct.ThrowIfCancellationRequested();
-        if(busy())throw new InvalidOperationException("请先退出游戏");
+        if(busy())throw new IOException("请先退出游戏");
         var backup=".cqyh/backups/"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..6]+"/";
         var applied=new Stack<(string,string?,string)>();
         try

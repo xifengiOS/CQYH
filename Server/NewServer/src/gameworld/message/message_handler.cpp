@@ -540,6 +540,20 @@ void CCliMessageHandler::OnUpdateClientVaraible(CRole* poRole, const char* pData
 	INT32 nRetCode = 0;
 	C2G_UPDATE_CLIENT_VARIABLE* pMsg = (C2G_UPDATE_CLIENT_VARIABLE*)pData;
 
+#ifndef _ROBOT
+    const auto tag=static_cast<UINT32>(pMsg->nVarValue)>>16;
+    if(std::getenv("CQYH_WS_PICKUP_TRACE") && (tag==0x51d9 || tag==0x51da || pMsg->byVarIndex==78 || pMsg->byVarIndex==124))
+        INF("WS inventory setting role=%u index=%u value=%08x",poRole->GetObjID(),unsigned(pMsg->byVarIndex),unsigned(pMsg->nVarValue));
+    if(tag==0x51d9 || tag==0x51da){
+        const UINT8 bag=static_cast<UINT8>(pMsg->nVarValue>>8);
+        if(bag==CONSLOT_DEFAULT || bag==CONSLOT_RESOURCE){
+            const int rc=poRole->GetItemBag()->DeleteItem(bag,static_cast<UINT8>(pMsg->nVarValue),-1);
+            if(rc!=errSuccess)poRole->ErrorCodeNotify(rc,0,0);
+            return;
+        }
+        if((pMsg->nVarValue&0xffff)==0xffff)return;
+    }
+#endif
 	nRetCode = poRole->SetClientVariable(pMsg->byVarIndex, pMsg->nVarValue);
     if (nRetCode && pMsg->byVarIndex == cqyh::starter_weapon::Index)
         cqyh::starter_weapon::Refresh(poRole, true);

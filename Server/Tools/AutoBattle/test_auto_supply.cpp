@@ -248,5 +248,30 @@ int main(){
     Refill(&r,gear);assert(r.calls==2&&r.bag.gold==0&&r.bag.equipped==99999100);
     puts("PASS actual F12 samples, disabled switches, sun only, gear only");
     TestTiers();TestSupply();TestPickup();
+    for(int flags : {0,4,8,12}) {
+        auto flagsOpt=set(flags,1<<28,0);
+        assert(flagsOpt.woma==bool(flags&4) && flagsOpt.zuma==bool(flags&8));
+        for(int id: {99900018,99900054,99900104,99900203,99900204,71095001,99920203})
+            assert(MaySalvage(flagsOpt,Info{id})==bool(flags&4));
+        for(int id: {99900022,99900023,99900024,99900055,99900076,99900105,99900205,99900097,99930095,99990573,71020051}) {
+            Info x{id};x.attrs[0]=11001;
+            assert(MaySalvage(flagsOpt,x)==bool(flags&8));
+            x.m_wRune[0]=1;assert(!MaySalvage(flagsOpt,x));
+        }
+        assert(!MaySalvage(flagsOpt,Info{99900206}));
+        assert(!MaySalvage(flagsOpt,Info{99990572}));
+    }
+    for(int id:{99900203,99900205,99900022,99900097}) {
+        CRole z;Template tpl;tpl.m_nTemplateID=id;tpl.m_nCanDecompose=(id==99900205?2:0);
+        z.bag.add(1,id,&tpl);
+        battles[1]={&z,true,5};
+        z.var[124]=1<<28;
+        const int opt=id==99900203?4:8;
+        z.var[78]=12^opt;
+        OnLoot(&z,100,id);assert(z.bag.GetItem(1,0));
+        z.var[78]=opt;
+        OnLoot(&z,100,id);assert(!z.bag.GetItem(1,0));
+    }
+    puts("PASS independent Woma/Zuma flags, weapons, class gear, protected items, pickup, higher tiers");
     return 0;
 }

@@ -90,6 +90,7 @@ namespace { thread_local bool g_mountLearnQuiet=false; }
 #include "ws_achievement_conditions.h"
 #include "ws_boss_rewards.h"
 #include <unordered_set>
+#include "ws_newcomer.inc"
 #ifndef _ROBOT
 namespace {
     // Only new roles waiting for their first playable frame, on the world thread.
@@ -1470,6 +1471,8 @@ BOOL CRole::MainLoop(void)
     LOG_PROCESS_ERROR(nRetCode);
 
 #ifndef _ROBOT
+    if((m_nVarList[cqyh::newcomer::RewardSlot]&cqyh::newcomer::Pending) && llCurFrame%GAME_FPS==m_dwObjID%GAME_FPS)
+        cqyh::newcomer::Deliver(this);
     // Mutate the saved counter directly. SetVariable would send a packet every frame.
     if(m_eState==rsPlaying && !IsLoading() && cqyh::cut_pill::Tick(m_nVarList[cqyh::cut_pill::Slot])){
         CCliMessageHandler::GetInstance().DoUpdateRoleVariable(this,cqyh::cut_pill::Slot);
@@ -2452,6 +2455,10 @@ INT32 CRole::SelectOption(INT32 nOption)
         return cqyh::bairi::Talk(this,CGameWorld::GetInstance().FindNpc(GetInteractNpc()),nOption);
     if(nOption>874000 && nOption<874100)
         return cqyh::bairi::Talk(this,CGameWorld::GetInstance().FindNpc(GetInteractNpc()),nOption-874000);
+#ifndef _ROBOT
+    if(nOption==891141)
+        return cqyh::newcomer::Hunt(this,CGameWorld::GetInstance().FindNpc(GetInteractNpc()));
+#endif
     if(nOption==891140)
         return cqyh::wolong::Transfer(this,CGameWorld::GetInstance().FindNpc(GetInteractNpc()))?errSuccess:errNpcNotFound;
     if(nOption>=891101 && nOption<=891108)
@@ -3502,6 +3509,9 @@ BOOL CRole::SetLevel(INT32 nNewLevel)
 
     nRetCode = CCharacter::SetLevel(nNewLevel);  // Update attributes
     LOG_PROCESS_ERROR(nRetCode);
+#ifndef _ROBOT
+    cqyh::newcomer::OnLevel(this,nOldLevel,nNewLevel);
+#endif
     m_WsTalent.RestoreCompletedQuests(this);
 
     poScript = CScriptMgr::GetInstance().FindScript(ROLE_LEVEL_SCRIPT_NAME);

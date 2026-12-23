@@ -37,8 +37,8 @@
     },
     {
       "Path": "patches/MMOGame/Config/00000.pak",
-      "Length": 86126244,
-      "Sha256": "B0CEF97720D86747CCE375F7FC606C0A55B80E4A727D68236D1AE701131C8599"
+      "Length": 92760627,
+      "Sha256": "A98E804FF63D61855ED90FC3163294CDEAE3A00CE62DEEF1FE68A9393927A551"
     },
     {
       "Path": "patches/mall-default.entry",
@@ -654,6 +654,16 @@
       "Path": "patches/theme-gift/UI_MsgBall.upk.entry",
       "Sha256": "262B8F2F7D3EC8FCB38B974A52CF7FA9C927E5CB329A81AC01C04CC22D2BB9C4",
       "Length": 284937
+    },
+    {
+      "Path": "patches/f12/UI_DecomposeSettings.upk.entry",
+      "Length": 70299,
+      "Sha256": "95C112E4E43F137A7A9339E271B022522442E7C54595A7686A23EBF5DB50D950"
+    },
+    {
+      "Path": "patches/bag/UI_BagWidget.upk.entry",
+      "Length": 177227,
+      "Sha256": "0670B2B2675F7885370376B11E70655E248C9A27D750E2AC349101E3181E905E"
     }
   ]
 }

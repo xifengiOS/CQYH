@@ -196,14 +196,21 @@ INT32 CItemBag::WsExcellentRefine(UINT8 slot,INT32 firstLock,INT32 secondLock,bo
     }
     const Cost& cost=price->second.costs[locks];const int level=cost.item[0]-111140;
     struct Weighted {int id,weight,group,skill;};std::vector<Weighted> choices;INT64 total=0;
+    // The table uses basis points. Give necklace Luck +2 one third of its
+    // listed rate without rounding or reallocating odds to other rare groups.
+    constexpr int necklaceLuck = 61342;
+    constexpr int luckDivisor = 3;
+    constexpr int rareRange = 10000 * luckDivisor;
     std::vector<Weighted> rare;int rareWeight=0;
     for(const auto& attr:config.attributes){
         const int weight=attr.rate[level][locks];
         if(!weight||!(attr.classes&(1u<<cls))||!(attr.equipment&(1u<<(type-1))))continue;
+        if(attr.id==necklaceLuck && type!=ITEMSUBTYPE_EQUIP_NECKLACE)continue;
         if(!Executable(attr.id)){INF("ws_excellent_refine_not_ready role=%u equipment=%d attribute=%d",m_pOwner->GetObjID(),item->m_iteminfo.m_nTemplateID,attr.id);NotReady(m_pOwner,attr.id);return errItemCannotUse;}
-        if(attr.id>=61331&&attr.id<=61342){
-            if(weight>10000-rareWeight)return errItemCannotUse;
-            rareWeight+=weight;rare.push_back({attr.id,weight,attr.group,0});continue;
+        if(attr.id>=61331&&attr.id<=necklaceLuck){
+            const int tickets=attr.id==necklaceLuck ? weight : weight*luckDivisor;
+            if(tickets>rareRange-rareWeight)return errItemCannotUse;
+            rareWeight+=tickets;rare.push_back({attr.id,tickets,attr.group,0});continue;
         }
         choices.push_back({attr.id,weight,attr.group,attr.skill});total+=weight;if(total>2147483647)return errItemCannotUse;
     }
@@ -245,18 +252,18 @@ INT32 CItemBag::WsExcellentRefine(UINT8 slot,INT32 firstLock,INT32 secondLock,bo
     if(capacity<count-generated)return errItemCannotUse;
     for(int index=0;index<maximum&&generated<count;++index){
         if(preview.attributes[index])continue;
-        // Each eligible rare group owns its own basis-point interval.
+        // Each rare group keeps its own interval in the scaled draw.
         // Locked or previously rolled groups fall through to the normal pool.
-        int bp=g_Random(10000);
+        int ticket=g_Random(rareRange);
         for(const auto& v:rare){
-            if(bp<v.weight){
+            if(ticket<v.weight){
                 if(!groupCounts[v.group]){
                     preview.attributes[index]=static_cast<UINT16>(v.id);
                     ++generated;++groupCounts[v.group];
                 }
                 break;
             }
-            bp-=v.weight;
+            ticket-=v.weight;
         }
         if(preview.attributes[index])continue;
         INT64 available=0;

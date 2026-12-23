@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "ws_tao_assist.h"
 #include "ws_team_effects.h"
 #include "ws_wushuang_runtime.h"
 #include "ws_dragon_effects.h"
@@ -181,6 +182,14 @@ void CSpellInstance::ResetTimeParam(void)
 		}
 	}
     // WS_RAIN_TIMING. Absolute points from start, never attack-speed scaled twice.
+    if(cqyh::tao_assist::Origin::Take(m_dwFromObjID,GetID())){
+        int lastEffect=0;
+        for(int i=0;i<MAX_EX_CAST;++i){
+            if(m_Data.m_ExCastPoint[i].m_nExCastTime>0)
+                lastEffect=g_Max(lastEffect,m_nExCastFrm[i]-m_nStartFrm);
+        }
+        m_nHardTimeFrm=cqyh::tao_assist::Recovery(m_nHardTimeFrm,m_nPrepareTimeMinFrm,lastEffect);
+    }
     if(GetID()==2540 && (GetRuneSlot()==0||GetRuneSlot()==1)){
         constexpr int WaveCount=3;
         static_assert(MAX_EX_CAST>=5);

@@ -28,10 +28,10 @@ int main(){
    assert(g==5 && h==1+n%10 && p==1+n%10 && a.size()+5+p+h<=MaxDrops);
    for(int t=tier;t>=0;t--)if(n<rates[t]){
     const auto& r=models[t==7?i:t*14+who];
-    for(int id:r.item)if(id)b.push_back(id);
+    for(int k=0;k<18;k++)if(r.item[k] && (k!=0 || n<rates[t]*3/10))b.push_back(r.item[k]);
    }
    assert(a==b);
   }
  }
- puts("PASS 100 models x 10000 roll boundaries, inherited slots, gold, potions");
+ puts("PASS 100 models x 10000 roll boundaries, 30% weapon scaling, inherited slots, gold, potions");
 }

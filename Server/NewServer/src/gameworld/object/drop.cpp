@@ -166,7 +166,12 @@ INT32 CDrop::OnPickUp(CRole* pRole)
 		{
 	        const int acquiredTemplate = m_content.m_item->m_iteminfo.m_nTemplateID;
             // Keep only the identity across AddItem, which can merge and free the drop.
-            const auto lootGuid = m_state==DS_PLAYER ? 0 : m_content.m_item->m_iteminfo.m_llGuid;
+            // Explicit Woma/Zuma selection also covers equipment picked back
+            // up by its thrower. Never feed someone else's discard into salvage.
+            const auto tier=cqyh::supply::Classify(acquiredTemplate);
+            const bool ownTier=IsOwner(pRole->GetObjID()) &&
+                (tier==cqyh::supply::Tier::Woma || tier==cqyh::supply::Tier::Zuma);
+            const auto lootGuid = (m_state!=DS_PLAYER || ownTier) ? m_content.m_item->m_iteminfo.m_llGuid : 0;
             nRetCode = pRole->GetItemBag()->AddItem(m_content.m_item, ITEMLOG_LOOT, 0);
 #ifndef _ROBOT
             if (nRetCode == errSuccess)

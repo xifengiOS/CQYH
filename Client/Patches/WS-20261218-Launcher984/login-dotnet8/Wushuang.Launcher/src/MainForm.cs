@@ -348,6 +348,11 @@ public sealed class MainForm : Form
             _titleLabel.Text = ex switch
             {
                 SiteConfigException => "暂时无法连接更新服务，请稍后重试（U01）",
+                UpdateSourceException {Code:"U14"} => "无法读取更新目录，请稍后重试（U14）",
+                UpdateSourceException {Code:"U15"} => "无法读取补丁列表，请稍后重试（U15）",
+                UpdateSourceException {Code:"U16"} => "无法获取下载地址，请稍后重试（U16）",
+                UpdateSourceException {Code:"U18"} => "更新请求过多，请稍后再试（U18）",
+                HttpRequestException => "更新连接失败，请检查网络（U17）",
                 ShareCodeException => "暂时无法获取更新，请联系管理员（U02）",
                 FileNotFoundException => "更新文件暂不可用，请稍后重试（U03）",
                 System.Security.Cryptography.CryptographicException => "更新验证失败，请联系管理员（U04）",

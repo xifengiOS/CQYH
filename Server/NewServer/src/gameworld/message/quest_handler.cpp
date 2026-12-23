@@ -14,6 +14,7 @@
 
 #include "imessage_notifier.h"
 #include "game_world.h"
+#include "scene.h"
 #include "npc_data.h"
 #include "ai_processor.h"
 #include "quest_list.h"
@@ -285,6 +286,14 @@ void CCliMessageHandler::OnSelectDialogOption(CRole* poRole, const char* pData)
     C2G_SELECT_DIALOG_OPTION * pMsg = (C2G_SELECT_DIALOG_OPTION *) pData;
     CNpc* poNpc = NULL;
 
+#ifndef _ROBOT
+    if(pMsg->nParam>=9400000 && pMsg->nParam<9900000){
+        extern int WsConfirmDestroy(CRole*,int);
+        const int rc=WsConfirmDestroy(poRole,pMsg->nParam);
+        if(rc!=errSuccess)poRole->ErrorCodeNotify(rc,0,0);
+        return;
+    }
+#endif
     // The scholar owns this range exclusively. Validate its NPC and distance in Select.
     if (pMsg->nParam >= 870000 && pMsg->nParam < 874000) {
         poNpc=CGameWorld::GetInstance().FindNpc(poRole->GetInteractNpc());
@@ -1002,6 +1011,13 @@ BOOL CCliMessageHandler::DoOpenDialog(CRole * poRole, UINT32 dwNpcID, const char
     cqyh::luck::AddVeteranOptions(poRole, dwNpcID, pcszContent, expanded);
     if (poRole && pcszContent) {
         auto* station=CGameWorld::GetInstance().FindNpc(dwNpcID);
+        if(station && station->GetNpcData() && station->GetNpcData()->nTemplateID==6683 &&
+           station->GetScene() && station->GetScene()==poRole->GetScene() &&
+           station->GetScene()->GetSceneTempID()==142 && !std::strstr(pcszContent,"<#SO:891141>")){
+            std::string menu=pcszContent;
+            menu+=reinterpret_cast<const char*>(u8"<#SO:891141>我喜欢打怪，不做任务<#SO/>");
+            if(menu.size()<MAX_DIALOG_CONTENT_LEN){expanded=std::move(menu);pcszContent=expanded.c_str();}
+        }
         if(station && station->GetNpcData() && station->GetNpcData()->nTemplateID==7119 &&
            station->GetScene()==poRole->GetScene() && !std::strstr(pcszContent,"891140")){
             std::string menu=pcszContent;

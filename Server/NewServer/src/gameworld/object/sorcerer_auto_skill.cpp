@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "ws_tao_assist.h"
 #include "sorcerer_auto_skill.h"
 #include "role.h"
 #include "npc.h"
@@ -81,6 +82,7 @@ bool TaoPet(CRole* r,int family) {
 }
 bool CastAssist(CRole* r,State& s,CSpellSet* set,CSpell* spell,CCharacter* target) {
     const int serial=r->GetSpellSerial();
+    cqyh::tao_assist::Origin origin(r->GetClass()==clsTaoist?r->GetObjID():0,spell->GetID());
     if(r->CastSpell(spell,target,target->GetX(),target->GetY(),target->GetZ())!=errSuccess)return false;
     s.automatic=r->IsCasting()!=FALSE;
     if(auto* cast=r->GetCastingSpell())set->RecordNextSpell(r,cast->GetAttr(satNextSpell),cast->GetResetTimeFrm());

@@ -1442,6 +1442,34 @@ Exit0:
 #endif // _ROBOT
 }
 
+#ifndef _ROBOT
+#include <chrono>
+#include <unordered_map>
+namespace {
+using DestroyClock=std::chrono::steady_clock;
+struct DestroyQuote {
+    UINT32 role; UINT64 guid; int type,count,bind,price,code; UINT8 bag,slot;
+    DestroyClock::time_point until;
+};
+thread_local std::unordered_map<UINT32,DestroyQuote> destroyQuotes;
+thread_local const DestroyQuote* activeDestroy=nullptr;
+}
+int WsConfirmDestroy(CRole* owner,int code){
+    auto it=destroyQuotes.find(owner->GetSessionID());
+    const bool cancel=code>=9650000;
+    if(cancel)code-=250000;
+    if(it==destroyQuotes.end()||it->second.code!=code)return errItemNotFound;
+    const auto q=it->second;
+    destroyQuotes.erase(it);
+    if(cancel)return errSuccess;
+    if(owner->GetObjID()!=q.role||DestroyClock::now()>q.until)return errItemNotFound;
+    activeDestroy=&q;
+    const int rc=owner->GetItemBag()->DeleteItem(q.bag,q.slot,-2);
+    activeDestroy=nullptr;
+    return rc;
+}
+#endif
+
 // Discard item
 INT32 CItemBag::DeleteItem(UINT8 conslot, UINT8 itemslot, INT16 itemcount)
 {
@@ -1462,6 +1490,71 @@ INT32 CItemBag::DeleteItem(UINT8 conslot, UINT8 itemslot, INT16 itemcount)
 
     LOG_PROCESS_ERROR(m_pOwner->GetScene());
     LOG_PROCESS_ERROR(m_pOwner->GetGrid());
+    if(itemcount == -1 || itemcount == -2) // Inventory preview / one-shot confirmation
+    {
+        if(conslot!=CONSLOT_DEFAULT && conslot!=CONSLOT_RESOURCE)return errItemInvalidPos;
+        if(m_pOwner->GetMoveState()==CMS_STALL)return errItemStall;
+        if(m_pOwner->GetTrade()->IsTrading())return errItemTrading;
+        Item* target=GetItem(conslot,itemslot);
+        if(!target || !target->m_pTemplate)return errItemNotFound;
+        const auto& info=target->m_iteminfo;
+        const auto* spec=target->m_pTemplate;
+        const bool stack=spec->m_byDurType==DURTYPE_STACK;
+        const int count=stack?info.m_nCurDur:1;
+        if(count<=0)return errItemCannotSplit;
+        // No shop check, map drop, buy-back entry, or template eligibility filter.
+        // Binding is the live instance state, including items bound after equipping.
+        INT64 value=0;
+        if(info.m_byBindType!=BINDTYPE_BINDED && spec->m_nSellPrice>0)
+            value=stack?INT64(spec->m_nSellPrice)*count:_GetSellPrice(target);
+        if(value>0x7fffffffLL)return errItemTotalMoneyExceeded;
+        const int gold=MONEYTYPE_02;
+        INT64 credit=0;
+        if(value>0){
+            credit=m_pOwner->GetFcmState()==fcmsNone?0:
+                (m_pOwner->GetFcmState()==fcmsHalf?value/2:value);
+            if(credit>m_moneys_limit[gold]-m_moneys[gold])return errItemTotalMoneyExceeded;
+            if(m_moneys_daily_earned_limit[gold]>0 &&
+               credit>m_moneys_daily_earned_limit[gold]-m_moneys_daily_earned[gold])return errItemDailyMoneyExceeded;
+            if(m_moneys_weekly_earned_limit[gold]>0 &&
+               credit>m_moneys_weekly_earned_limit[gold]-m_moneys_weekly_earned[gold])return errItemWeekMoneyExceeded;
+        }
+        if(itemcount==-1){
+            const auto now=DestroyClock::now();
+            static thread_local int serial=9400000;
+            if(++serial>=9650000)serial=9400000;
+            if(destroyQuotes.size()>=256){
+                for(auto it=destroyQuotes.begin();it!=destroyQuotes.end();){
+                    if(now>it->second.until)it=destroyQuotes.erase(it);else ++it;
+                }
+            }
+            if(destroyQuotes.size()>=8192)return errItemInvalidPos;
+            const auto session=m_pOwner->GetSessionID();
+            destroyQuotes[session]={m_pOwner->GetObjID(),info.m_llGuid,info.m_nTemplateID,count,
+                info.m_byBindType,static_cast<int>(credit),serial,conslot,itemslot,now+std::chrono::seconds(30)};
+            char body[512]={};
+            snprintf(body,sizeof(body),reinterpret_cast<const char*>(u8"<#Dft>销毁【%s】×%d，获得%d金币。<br>%s销毁后无法找回，30秒内有效。<#SO:%d>确认销毁<#SO/><#SO:%d>取消<#SO/>"),
+                spec->m_szName,count,static_cast<int>(credit),
+                info.m_byBindType==BINDTYPE_BINDED?reinterpret_cast<const char*>(u8"绑定物品无补偿。"):"",serial,serial+250000);
+            return CCliMessageHandler::GetInstance().DoOpenDialog(m_pOwner,0,body)?errSuccess:errItemInvalidPos;
+        }
+        const auto* q=activeDestroy;
+        if(!q||q->guid!=info.m_llGuid||q->type!=info.m_nTemplateID||q->count!=count||
+           q->bind!=info.m_byBindType||q->price!=credit||q->bag!=conslot||q->slot!=itemslot)return errItemNotFound;
+        for(int left=count;left>0;){
+            const auto part=static_cast<INT16>(left>32767?32767:left);
+            const int rc=DeleteItemPos(conslot,itemslot,part,ITEMLOG_USER_REQUEST,0);
+            if(rc!=errSuccess)return rc;
+            left-=part;
+        }
+        if(value>0){
+            const int rc=AddMoney(gold,static_cast<int>(value),MONEYLOG_SELL_ITEM,0);
+            if(rc!=errSuccess)return rc;
+            CStatistic::GetInstance().OnAddMoney(m_pOwner,avdSaleMoneyTotal,gold,static_cast<int>(value));
+        }
+        return errSuccess;
+    }
+
     PROCESS_ERROR_RET_CODE(!m_pOwner->GetGrid()->bRoleCannotDropItem, errItemCannotDestroy);
 
     LOG_PROCESS_ERROR_RET_CODE(m_pOwner->GetMoveState() != CMS_STALL, errItemStall);
@@ -1500,10 +1593,9 @@ INT32 CItemBag::DeleteItem(UINT8 conslot, UINT8 itemslot, INT16 itemcount)
     bRet = drop->Init(CGameWorld::GetInstance().GetDropID(drop), content, CDrop::DS_PLAYER);
     LOG_PROCESS_ERROR(bRet);
 
-    if (item->m_iteminfo.m_byBindType == BINDTYPE_BINDED)
-    {
-        drop->AddOwner(m_pOwner->GetObjID());
-    }
+    // Own-only auto pickup needs the thrower even for unbound items.
+    // OnPickUp still restricts manual pickup only for bound player drops.
+    drop->AddOwner(m_pOwner->GetObjID());
 
     bRet = m_pOwner->GetScene()->AddDrop(drop, m_pOwner->GetX(), m_pOwner->GetY(), m_pOwner->GetZ(), m_pOwner->GetObjID());
     if (bRet)
@@ -5710,7 +5802,9 @@ INT32 CItemBag::Decompose(UINT8 conslot, UINT8 itemslot)
     LOG_PROCESS_ERROR_RET_CODE(_CheckValidItemPos(conslot, itemslot), errItemInvalidPos);
     LOG_PROCESS_ERROR_RET_CODE(item, errItemNotFound);
     LOG_PROCESS_ERROR(item->m_pTemplate->m_byType == ITEMTYPE_EQUIP || item->m_pTemplate->m_byType == ITEMTYPE_SPELLBOOK);
-    LOG_PROCESS_ERROR_RET_CODE(((const EQUIP_DATA*)(item->m_pTemplate))->m_nCanDecompose, errItemCannotDecompose);
+    { const auto salvageTier = cqyh::supply::Classify(item->m_iteminfo.m_nTemplateID);
+    LOG_PROCESS_ERROR_RET_CODE(((const EQUIP_DATA*)(item->m_pTemplate))->m_nCanDecompose ||
+        salvageTier == cqyh::supply::Tier::Woma || salvageTier == cqyh::supply::Tier::Zuma, errItemCannotDecompose); }
     LOG_PROCESS_ERROR(conslot == CONSLOT_DEFAULT);
     LOG_PROCESS_ERROR_RET_CODE(GetFreeSlots(CONSLOT_DEFAULT) >= MAX_DECOMPOSE_ITEM_COUNT - 1, errItemBagFull);
 
@@ -7869,7 +7963,7 @@ bool Select(CRole* r,int op){
     auto reply=[&](std::string s){handler.DoOpenDialog(r,npc->GetObjID(),(std::string("<#Dft>")+s).c_str());};
     auto* bag=r->GetItemBag();UINT8 sizes[CONSLOT_COUNT]{};bag->GetContainerSizes(sizes);
     int size=sizes[CONSLOT_DEFAULT];auto now=CGameWorld::GetInstance().GetGameTime();
-    if(op>=874560 && op<=874564){
+    if(op>=874560 && op<=874565){
         if(npc->GetNpcData()->nTemplateID!=6600)return true;
         quotes.erase(r->GetObjID());
         // Keep existing option IDs stable even when inserting a new price tier.
@@ -7877,6 +7971,7 @@ bool Select(CRole* r,int op){
         static constexpr Offer offers[]={
             {874561,111140,100,u8"臻淬精华"},
             {874564,111141,150,u8"中级臻淬精华"},
+            {874565,111142,400,u8"高级臻淬精华"},
             {874562,111143,200,u8"臻淬明珠"},
             {874563,111144,300,u8"臻淬宝玉"}
         };

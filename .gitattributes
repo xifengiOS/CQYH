@@ -5,3 +5,5 @@
 Client/Patches/WS-20261205/** -text whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,cr-at-eol
 Server/Patches/WS-20261205/** -text whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,cr-at-eol
 Server/Patches/WS-20261207-Evening/** -text whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,cr-at-eol
+
+Server/NewServer/bin/commonconfig/setting/ws_auto_loot.txt -text whitespace=cr-at-eol

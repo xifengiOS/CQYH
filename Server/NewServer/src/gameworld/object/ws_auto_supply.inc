@@ -98,7 +98,7 @@ void OnLoot(CRole* role,unsigned long long guid,int id){
         const auto& info=item->m_iteminfo;
         if(info.m_llGuid!=guid)continue;
         if(info.m_nTemplateID!=id || !item->m_pTemplate || item->m_pTemplate->m_byType!=ITEMTYPE_EQUIP ||
-           item->m_pTemplate->m_nCanDecompose!=1 || info.m_byIdentified!=IDENTIFY_TYPE_YES ||
+           info.m_byIdentified!=IDENTIFY_TYPE_YES ||
            !MaySalvage(options,info))return;
         const int slot=info.m_byItemSlot; // Decompose destroys the item on success.
         const int code=bag->Decompose(CONSLOT_DEFAULT,slot);

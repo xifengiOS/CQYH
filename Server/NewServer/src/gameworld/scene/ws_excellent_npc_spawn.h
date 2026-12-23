@@ -41,8 +41,8 @@ inline void AddPlacement(const Placement& placement,int scene,const NPC_SINGLE_S
 inline void AddConfigured(int scene,const NPC_SINGLE_SPAWN_HEADER* native,
     std::array<bool,MAX_SINGLE_NPC_COUNT> used,std::map<INT32,std::vector<ADD_NPC_SPAWN_POINT>>& additions){
     AddPlacement(Config(),scene,native,used,additions);
-    // Ground-checked service point near the Tucheng relay and event envoy.
-    constexpr Placement bowu{true,true,147,9672,118464,65984,6208,0};
+    // Tucheng minimap (391,543), ground height from MirPb01.phx.
+    constexpr Placement bowu{true,true,147,9672,120384,66112,6304,0};
     AddPlacement(bowu,scene,native,used,additions);
 }
 }

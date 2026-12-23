@@ -40,7 +40,8 @@ void Setup(CNpc* n){
  constexpr int low[]={catPhyAtk,catMagAtk,catStabAtk,catArcheryAtk,catTaoAtk,catPhyAtk,catMagAtk};
  constexpr int high[]={catMaxPhyAtk,catMaxMagAtk,catMaxStabAtk,catMaxArcheryAtk,catMaxTaoAtk,catMaxPhyAtk,catMaxMagAtk};
  for(int i=0;i<7;++i){put(low[i],0);put(high[i],0);}
- put(low[m.job],m.lo);put(high[m.job],m.hi);
+ put(low[m.job],m.lo*2);put(high[m.job],m.hi*2);
+ n->GetAttrList().AddAttrA(n,catCrit,static_cast<int>(RATE_MAX*30/100));
  put(catPhyDef,m.defmin);put(catMaxPhyDef,m.defmax);put(catMagDef,m.defmin);put(catMaxMagDef,m.defmax);
  put(catMaxHp,m.hp);put(catMaxMp,60000);put(catHpRecovery,0);put(catHpRecoveryTap,0);
 }

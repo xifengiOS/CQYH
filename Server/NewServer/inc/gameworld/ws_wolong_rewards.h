@@ -13,7 +13,12 @@ void Rewards(int index,Random random,Emit emit){
     // Every occupied slot gets its own roll. Master -> male warrior, lady -> female spear.
     for(int row=index;row>=0;row=row==99?95:row-14){
         const auto& model=models[row];
-        for(int id:model.item)if(id && random(10000)<model.rate)emit(id,1);
+        // Slot 0 is the weapon of each tier, including inherited and boss rolls.
+        for(int slot=0;slot<18;++slot){
+            const int id=model.item[slot];
+            const int rate=slot==0 ? model.rate*3/10 : model.rate;
+            if(id && random(10000)<rate)emit(id,1);
+        }
     }
 }
 }

@@ -4,6 +4,7 @@ namespace cqyh::supply {
 struct Options {
     bool salvage{}, woma{}, buyPotion{}, buyGear{};
     unsigned attributes{};
+    bool zuma{};
 };
 struct Product { int index, id, price; };
 constexpr Product SunPack{15,382,15000};
@@ -37,15 +38,6 @@ constexpr int Attribute(int id){
 }
 }
 namespace cqyh::supply {
-// Only for missing rows. Compare destiny weapons to Destiny Blade and
-// the other three Woma weapons to Magic Wand (equal item level and price).
-constexpr int EquivalentRecipe(int id){
-    switch(id){
-    case 99900046:case 99900047:case 99900061:case 99900074:return 99900030;
-    case 99900054:case 99900075:case 99900103:return 99900018;
-    default:return 0;
-    }
-}
 template<class Info> bool MaySalvage(const Options& o, const Info& item){
     if(!o.salvage || item.m_Exclusive || item.m_dwRoleID || item.m_dwCostMoney ||
        item.m_byLuck || item.m_byLevelupTimes || item.m_byLevelupPhyPoint ||
@@ -56,6 +48,9 @@ template<class Info> bool MaySalvage(const Options& o, const Info& item){
     for(auto v:item.m_nSoulID)if(v)return false;
     const auto t=Classify(item.m_nTemplateID);
     if(t==Tier::Keep || (t==Tier::Woma&&!o.woma))return false;
+    // Explicit opt-in for every newly looted Zuma item. Never touch a
+    // pre-existing item or bypass the instance protections above.
+    if(t==Tier::Zuma)return o.zuma;
     bool has=false,match=false;
     for(unsigned slot=0;slot<5;++slot){
         int id=item.GetRandomAttribute(slot);
@@ -92,6 +87,6 @@ template<class Role> Options ReadOptions(Role* role){
     const unsigned bag=static_cast<unsigned>(role->GetClientVariable(124));
     const unsigned shop=static_cast<unsigned>(role->GetClientVariable(125));
     return {(bag&(1u<<28))!=0,(selection&4u)!=0,
-            (shop&(1u<<23))!=0,(shop&(1u<<24))!=0,(selection>>4)&0x3ffffu};
+            (shop&(1u<<23))!=0,(shop&(1u<<24))!=0,(selection>>4)&0x3ffffu,(selection&8u)!=0};
 }
 }

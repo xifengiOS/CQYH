@@ -12,12 +12,27 @@ constexpr const char8_t* Titles[]={
 };
 struct Offer {int id,price;const char8_t* title;};
 constexpr Offer Gifts[]={{91185,20,u8"幸运币"},{111005,20,u8"苍月锦"},{1700029,50,u8"双倍经验丹50"}};
-constexpr bool IsOption(int op){return op>=Page && op<Gift+3;}
+// Shop 8488 has no currency rows. Use NPC options for the inventory token.
+// Item IDs follow the live MountGiftQiCheng package, not mount model IDs.
+constexpr int MountVendor=8488, Tokens=39003, MountPage=891240, MountBuy=891250;
+constexpr int MountPrice=60, PerPage=5;
+constexpr Offer Mounts[]={
+    {39102,MountPrice,u8"追风"},{39109,MountPrice,u8"踏风隼"},{39113,MountPrice,u8"长牙"},
+    {39115,MountPrice,u8"机关木鼠"},{39120,MountPrice,u8"三尾"},{39122,MountPrice,u8"踏云"},
+    {39125,MountPrice,u8"利爪"},{39133,MountPrice,u8"苍狼"},{39137,MountPrice,u8"丰禄"},
+    {39154,MountPrice,u8"彤云踏雪"}
+};
+constexpr int MountCount=sizeof(Mounts)/sizeof(Mounts[0]);
+constexpr int MountPages=(MountCount+PerPage-1)/PerPage;
+constexpr bool IsOption(int op){
+    return (op>=Page && op<Gift+3) || (op>=MountPage && op<MountPage+MountPages)
+        || (op>=MountBuy && op<MountBuy+MountCount);
+}
 const char* U(const char8_t* s){return reinterpret_cast<const char*>(s);}
 bool Handles(CRole* r,CNpc* n){
     if(!n||!n->GetNpcData()||!r->GetScene()||r->GetScene()!=n->GetScene()||r->GetScene()->GetSceneTempID()!=147)return false;
     const auto id=n->GetNpcData()->nTemplateID;
-    return id==BoWu||id==Envoy;
+    return id==BoWu||id==Envoy||id==MountVendor;
 }
 std::string Link(int op,const std::string& label){
     return "<#SO:"+std::to_string(op)+">"+label+"<#SO/>";
@@ -28,11 +43,18 @@ int Talk(CRole* r,CNpc* n,int op){
        r->GetMoveState()==CMS_STALL)return errNpcNotFound;
     const int npc=n->GetNpcData()->nTemplateID;
     const bool books=npc==BoWu;
-    const int material=books?Pages:Charms;
+    const bool mounts=npc==MountVendor;
+    const int material=mounts?Tokens:(books?Pages:Charms);
+    int page=0;
     int job=r->GetClass();
     Offer reward{};
     if(op){
-        if(!books && op>=Gift && op<Gift+3)reward=Gifts[op-Gift];
+        if(mounts && op>=MountPage && op<MountPage+MountPages)page=op-MountPage;
+        else if(mounts && op>=MountBuy && op<MountBuy+MountCount){
+            page=(op-MountBuy)/PerPage;
+            reward=Mounts[op-MountBuy];
+        }
+        else if(npc==Envoy && op>=Gift && op<Gift+3)reward=Gifts[op-Gift];
         else if(books && op>=Page && op<Page+7)job=op-Page;
         else if(books && op>=Book && op<Book+14){
             const int index=op-Book;
@@ -46,8 +68,14 @@ int Talk(CRole* r,CNpc* n,int op){
     auto* bag=r->GetItemBag();
     auto& h=CCliMessageHandler::GetInstance();
     auto show=[&](std::string message){
-        std::string body="<#Dft>"+message+"<br>"+U(books?u8"随身武技书页 ":u8"随身灵符 ")+std::to_string(bag->GetItemCount(material));
-        if(books){
+        std::string body="<#Dft>"+message+"<br>"+U(mounts?u8"随身驯兽币 ":books?u8"随身武技书页 ":u8"随身灵符 ")+std::to_string(bag->GetItemCount(material));
+        if(mounts){
+            body+=U(u8"　每只 ")+std::to_string(MountPrice)+U(u8" 驯兽币");
+            for(int i=page*PerPage;i<(page+1)*PerPage && i<MountCount;++i)
+                body+=Link(MountBuy+i,std::string(U(u8"兑换 "))+U(Mounts[i].title));
+            if(page>0)body+=Link(MountPage+page-1,U(u8"上一页"));
+            if(page+1<MountPages)body+=Link(MountPage+page+1,U(u8"下一页"));
+        }else if(books){
             body+=std::string("<br>")+U(Jobs[job])+U(u8"强化技能书，每本 400 张武技书页。");
             for(const auto& skill:cqyh::strengthen::skills){
                 const int i=skill.book-38001;
@@ -62,8 +90,8 @@ int Talk(CRole* r,CNpc* n,int op){
         }
         return h.DoOpenDialog(r,n->GetObjID(),body.c_str())?errSuccess:errNpcNotFound;
     };
-    if(!reward.id)return show(U(books?u8"选择技能书兑换，右键使用学习。":u8"选择物品兑换，每次获得 1 个。"));
-    if(bag->GetItemCount(material)<reward.price)return show(U(books?u8"武技书页不足。":u8"灵符不足。"));
+    if(!reward.id)return show(U(mounts?u8"御兽启程 · 选择坐骑兑换，右键使用。":books?u8"选择技能书兑换，右键使用学习。":u8"选择物品兑换，每次获得 1 个。"));
+    if(bag->GetItemCount(material)<reward.price)return show(U(mounts?u8"驯兽币不足。":books?u8"武技书页不足。":u8"灵符不足。"));
     // Single game-thread operation. Award one via normal stacking/weight rules
     // first. The cost is a different stackable template in carried bags only.
     const int added=bag->AddItem(reward.id,1,ITEMLOG_SHOP,npc,FALSE);
