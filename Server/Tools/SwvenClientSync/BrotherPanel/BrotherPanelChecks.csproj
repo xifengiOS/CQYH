@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Adapter>../../../../Client/Patches/WS-20261218-Launcher984/login-dotnet8/SwvenAdapter/Runtime</Adapter>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Adapter)/SwvenChatCodec.cs;$(Adapter)/SwornPanel.cs;$(Adapter)/SwvenBridgeFrames.cs;$(Adapter)/SwvenGameplayProfile.cs;$(Adapter)/SwvenGameplayUpstreamProfile.cs" />
+  </ItemGroup>
+</Project>

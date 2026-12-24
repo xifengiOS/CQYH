@@ -13,6 +13,7 @@
 #include "mount_effects.h"
 #include "attribute/ws_class_attack_policy.h"
 #include "role.h"
+#include "ws_sworn_guard.h"
 #include "item_bag.h"
 #include <cstdlib>
 #include <cstring>
@@ -718,6 +719,9 @@ void CBullet::_OnTimeupDamage(CCharacter* poTarget, CCharacter* poCaster, INT32 
     cqyh::excellent::Incoming(this);
 	cqyh::appearance::Incoming(this);
     cqyh::wushuang::Incoming(this);
+#ifndef _ROBOT
+    m_llEffectValue = cqyh::brother::guard::Incoming(poTarget, m_llEffectValue);
+#endif
     cqyh::strengthen::Shield(poTarget,this);
 	poTarget->GetThreatList().ModifyThreatValue(poCaster, m_nThreatValue);
 

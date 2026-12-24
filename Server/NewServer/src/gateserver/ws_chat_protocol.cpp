@@ -46,6 +46,16 @@ Result DecodeChatInbound(std::span<const std::uint8_t> p){
         static_assert(prefix==8);
         if(!Frame(p)||p.size()<prefix+2||p.size()>prefix+MAX_CHAT_MESSAGE_LEN)return Bad();
         const auto target=Get(p,4,4),kind=target>>28;const auto body=p.subspan(prefix);
+        if(target==0xc0000000u){
+            // Native 529 loses the location byte at the managed boundary.
+            // Membership is owned by GS. Never treat a leading dot as a command.
+            if(!Text(body))return Bad();
+            Bytes b(p.size()+1,0);
+            Put(b,0,ExternalMessage::c2g_chat_message,2);Put(b,2,b.size(),2);
+            Put(b,4,target,4);b[8]=cltNormal;
+            std::copy(body.begin(),body.end(),b.begin()+9);
+            return {Status::Ok,std::move(b)};
+        }
         if(kind!=0&&kind!=6&&kind!=7)return No();
         if(target==0){
             // Named whisper contains message\0 followed by targetName\0.
@@ -99,7 +109,7 @@ Result EncodeChatOutbound(std::span<const std::uint8_t> p,const ChatSettings& se
     if(messageSize>MAX_CHAT_MESSAGE_LEN+1||name.size()>USER_NAME_LEN+1||
        !Text(strings.first(messageSize))||!Text(name))return Bad();
     const auto kind=target>>28;
-    const bool social=ms&&(kind==0||kind==6||kind==7);
+    const bool social=(ms&&(kind==0||kind==6||kind==7))||(gs&&target==0xc0000000u&&speaker);
     if(!social&&target!=cctScreen&&target!=cctScene&&target!=cctGroup&&speaker!=CHAT_SYSTEM_ID)return No();
     if(location<cltNormal||location>=cltTotal)return No();
     std::int32_t level=0;

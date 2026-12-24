@@ -24,6 +24,7 @@ extern bool WsTemporarySabac(const CScene*);
 #include "ws_rift_service.h"
 namespace { thread_local bool g_mountLearnQuiet=false; }
 #include "ws_extra_exp_policy.h"
+#include "ws_brother_power.h"
 #include "ws_client_services_policy.h"
 #include "mount_selection_policy.h"
 #include "mount_effects.h"
@@ -1993,6 +1994,7 @@ BOOL CRole::Exit(void)
     INF("Role #%s:%d# session <%08X> Exit", m_szName, m_dwObjID, m_dwSessionID);
 
 #ifndef _ROBOT
+    cqyh::brother::Exit(this);
     nRetCode = CCliMessageHandler::GetInstance().DoMSUpdateRankListData(this);
     LOG_CHECK_ERROR(nRetCode);
 #endif	// _ROBOT
@@ -2809,9 +2811,12 @@ INT64 CRole::AddExp(INT64 llExp, BOOL bByKillNpc, BOOL bDailyLimitExp)
             llExtraExp = llExp * g_GWConfig.nExtraExpRate / RATE_MAX;
             if (llExtraExp > m_nExtraExp)
                 llExtraExp = m_nExtraExp;
-            llExp += llExtraExp;
             // Debit only the bonus actually awarded after the daily cap.
         }
+        // A brother's monster bonus is independent of stored extra EXP.
+        // Apply both before the existing daily and level limits.
+        baseBeforeExtra=cqyh::brother::power::MonsterExperience(llExp,cqyh::brother::power::Active(this));
+        llExp=baseBeforeExtra+llExtraExp;
     }
 
     if (bDailyLimitExp)
@@ -5846,7 +5851,8 @@ INT32 CRole::GetPow(void)
 
     INT32 nTitlePow = GetTitle().GetPow();
 
-    return nBasePow + nItemPow + nSpiritPow + nTitlePow + nSpellPow + m_WsTalent.State().Power(GetClass(),GetLevel()) + cqyh::appearance::Power(this) + cqyh::dragon::Power(this);
+    return nBasePow + nItemPow + nSpiritPow + nTitlePow + nSpellPow + m_WsTalent.State().Power(GetClass(),GetLevel()) + cqyh::appearance::Power(this) + cqyh::dragon::Power(this)
+        + cqyh::brother::power::Active(this).score;
 }
 
 INT32 CRole::DailyOnlineSeconds() const

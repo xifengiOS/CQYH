@@ -13,6 +13,13 @@ int main(){int n=0;auto check=[&](bool v){++n;if(!v)std::exit(1);};using cqyh::a
  check(p.ParseLine("RedMoonFleshNpcIds="));check(p.redMoonFlesh.empty());
  check(p.ParseLine("MonsterDurationMs=13000"));check(!p.Valid());
  check(!p.ParseLine("ShieldDurationMs=0"));check(p.ParseLine("ShieldDurationMs=600000"));check(!p.ParseLine("ShieldDurationMs=600001"));
+ using cqyh::appearance::EmperorSlow;
+ // Emperor clears movement slows across native aura groups. Disarm,
+ // attack reduction, roots, periodic damage and the buff itself must stay.
+ for(int id : {1190,1199,2576,10364,10365,10491,15411,20444,25533,25594})
+     check(EmperorSlow(id));
+ for(int id : {0,1112,1114,1118,2577,2578,2579,10031,15063,15201,25202,27135,27140})
+     check(!EmperorSlow(id));
  using cqyh::appearance::WithEarnedWingMilestones;
  constexpr std::uint32_t otherWings = (1u << 0) | (1u << 20) | (1u << 29);
  check(WithEarnedWingMilestones(0, 0) == 0);

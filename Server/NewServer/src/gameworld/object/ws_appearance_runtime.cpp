@@ -593,6 +593,12 @@ void Refresh(CRole* r){
     const bool hadBody=Selected(r,1)!=0 && Visible(r,1);bool expired=false;for(unsigned i=0;i<std::size(data::Coutures);++i){const int expiry=r->GetVariable(Expiry(i));if(expiry!=-1&&expiry!=0&&unsigned(expiry)<=now){r->SetVariable(Expiry(i),0);expired=true;}}
     for(int slot=0;slot<3;++slot)if(Selected(r,slot)&&!Owned(r,Selected(r,slot),now)){Select(r,slot,0);expired=true;}
     std::array<int,catTotal> attributes{},rates{};std::vector<int> auras;int power=0,holy=0;
+    // Divine blood gems have a second HP node in soul.txt.
+    if(auto* bag=r->GetItemBag())for(int i=0;i<NES_EQUIPMENT_TOTAL;++i){
+        const auto* item=bag->GetItem(CONSLOT_EQUIPPED,UINT8(i));
+        if(item&&item->m_bAttrEffective)for(int gem:item->m_iteminfo.m_nSoulID)
+            holy+=gem==11130?1:gem==11131?3:0;
+    }
     if(r->GetFirstAura(39380)){rates[catWalkSpeed]+=5000;rates[catRunSpeed]+=5000;}
     if(r->GetFirstAura(43341))attributes[catMaxHp]+=25;
     else if(r->GetFirstAura(43342))attributes[catMaxHp]+=30;
@@ -632,8 +638,22 @@ void Refresh(CRole* r){
     }
     // Native speed attributes store step duration. 1/1.16 rounded to RATE_MAX
     // is 8620, so -1380 duration units gives the described +16% movement.
-    if(r->GetFirstAura(27140)&&WingSkill(r,39523)){rates[catWalkSpeed]-=1380;rates[catRunSpeed]-=1380;attributes[catMaxPhyDef]+=10;attributes[catMaxMagDef]+=10;if(main)attributes[main+1]+=5;
-        for(int type=0;type<auetTotal;++type){auto* a=r->GetAuraList().BeginAura(type);while((a=r->GetAuraList().NextAura(type,a))!=nullptr)if(a->GetID()==2576||(a->GetAttr(aatType)==auetType16&&a->GetAttr(aatCategory)==acNegative))r->RemoveAura(a,FALSE);}}
+    if(r->GetFirstAura(27140) && WingSkill(r,39523)){
+        rates[catWalkSpeed]-=1380; rates[catRunSpeed]-=1380;
+        attributes[catMaxPhyDef]+=10; attributes[catMaxMagDef]+=10;
+        if(main) attributes[main+1]+=5;
+        auto& list=r->GetAuraList();
+        for(int type=0;type<auetTotal;++type){
+            auto* a=list.NextAura(type,list.BeginAura(type));
+            while(a){
+                auto* next=list.NextAura(type,a);
+                if(EmperorSlow(a->GetID()) && a->GetAttr(aatCanDispel) &&
+                   a->GetAttr(aatCategory)==acNegative)
+                    r->DispelAura(a,a->GetStackCount());
+                a=next;
+            }
+        }
+    }
     if(!r->IsLoading())for(const auto& active:std::array<std::array<int,2>,3>{{{{39516,27128}},{{39521,27133}},{{39523,27136}}}}){bool available=WingSkill(r,active[0]);auto* learned=r->GetSpellBook().GetSpellSet(active[1]);if(available&&!learned&&CSpellConfig::GetInstance().FindSpellTemplate(active[1],0,0))r->LearnSpell(active[1],0,FALSE,TRUE);if(!available&&learned)r->RemoveSpell(active[1]);}
     for(const auto& set:data::Sets){if(set.cls!=r->GetClass())continue;int count=0;for(const auto& c:data::Coutures)if(c.set==set.id&&Owned(r,c.id,now))++count;if(count<set.count)continue;
         // The two +80 resists share the native general resistance multiplier.

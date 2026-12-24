@@ -13,6 +13,7 @@
 #include "modifier_tree.h"
 #include "character.h"
 #include "role.h"
+#include "ws_sworn_guard.h"
 #include "level_data.h"
 #include "message_handler.h"
 #include "attr_conversion_data.h"
@@ -326,6 +327,10 @@ void CAuraInstance::ResetFrm(INT32 nDurationFrm, INT32 nIntervalFrm, BOOL bNeedS
 		nIntervalFrm = GetIntervalFrm();
 
 	nDelayFrm = GetDelayFrm();
+    // Burning Feather has zero template delay. It must fire only once, at
+    // expiry, including after reapplication or restoration of a partial timer.
+    if (GetID() == 27135)
+        nDelayFrm = nDurationFrm;
 
 	const bool crystal = (GetID() == 32041 || GetID() == 32042) && GetAttr(aatEternal);
 	// A one-second crystal regeneration refresh must not postpone a three-
@@ -443,6 +448,9 @@ void CAuraInstance::_DotEffect(CCharacter* poTarget)
 	m_nTotalEffectValue = cqyh::mount::DotDamage(poCaster,GetID(),GetAttr(aatResistType),tickValue) * (RATE_MAX - poTarget->GetAttr(catDmgResist)) / RATE_MAX;
     m_nTotalEffectValue=cqyh::dragon::DotDamage(this,poCaster,poTarget,m_nTotalEffectValue);
     m_nTotalEffectValue=cqyh::excellent::DotDamage(this,poCaster,poTarget,m_nTotalEffectValue);
+#ifndef _ROBOT
+    m_nTotalEffectValue = cqyh::brother::guard::Incoming(poTarget, m_nTotalEffectValue);
+#endif
 
 	nAbsorbValue = poTarget->GetRemainAbsorb();
 

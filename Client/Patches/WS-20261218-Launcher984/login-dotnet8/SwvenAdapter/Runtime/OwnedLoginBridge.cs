@@ -26,6 +26,7 @@ sealed class OwnedLoginBridge : IDisposable {
  internal readonly RefineEvents RefineEvents=new();
  readonly SemaphoreSlim refineOrder=new(1,1);
  internal readonly NativeStrength strengthen=new();
+ readonly SwornPanel sworn=new();
  readonly RankRecovery ranks=new();
  readonly ClassicHooks classicHooks=new();
  readonly ComposeRequest compose=new();
@@ -329,6 +330,7 @@ sealed class OwnedLoginBridge : IDisposable {
 
     classicHooks.Reset();
     guildScene.Select(selectedRole);
+    sworn.Select(selectedRole);
     strengthen.Select(roleClasses.TryGetValue(selectedRole,out var profession)?(int)profession:-1);
     ranks.Reset();
 
@@ -402,6 +404,7 @@ sealed class OwnedLoginBridge : IDisposable {
      if(opcode==39){
          await WriteGuildSceneFrames(destination,guildScene.Arrive());
          if(strengthen.Enter())await riftPanel.Write(source,NativeStrength.Query,lifetime.Token);
+         await riftPanel.Write(source,SwornPanel.Enter,lifetime.Token);
      }
 
      log($"Signed authoritative scene snapshot opcode={opcode}; native loading and item ownership retained.");
@@ -421,6 +424,7 @@ sealed class OwnedLoginBridge : IDisposable {
      await destination.WriteAsync(codec.SignFrame(12,eliteEnvelope),lifetime.Token);
 
      ushort eliteTarget=BinaryPrimitives.ReadUInt16LittleEndian(decoded.AsSpan(4));
+     sworn.ObserveElite();
 
      if(eliteTarget==389&&SwvenAppearanceCodec.TryDown(decoded,out var luckPreference))
 
@@ -431,10 +435,16 @@ sealed class OwnedLoginBridge : IDisposable {
     }else if(canonicalScene&&CanonicalWingEnvelope.TryEncode(decoded,selectedRole,selectionEpoch,out var wingEnvelope)){
 
      roleHead.ObserveWing(selectedRole,wingEnvelope.AsSpan(24));
+     sworn.ObserveWing(BinaryPrimitives.ReadUInt32LittleEndian(decoded.AsSpan(6)));
      await destination.WriteAsync(codec.SignFrame(12,wingEnvelope),lifetime.Token);
 
      log($"Authoritative full wing state signed: enabled={BinaryPrimitives.ReadUInt32LittleEndian(decoded.AsSpan(6))} level={BinaryPrimitives.ReadUInt32LittleEndian(decoded.AsSpan(14))} ownedCount={BinaryPrimitives.ReadUInt32LittleEndian(decoded.AsSpan(30))} selectionEpoch={selectionEpoch}; native393 remains unchanged.");
 
+   }else if(canonicalScene&&sworn.Read(decoded,out var panelFrames)){
+     foreach(var panel in panelFrames){
+         await destination.WriteAsync(SwvenBridgeFrames.EncodeAppearance(panel,codec),lifetime.Token);
+         if(savedScene.Add((ushort)(panel.Opcode|0x8000)))log($"SwornMain snapshot op={panel.Opcode} bytes={panel.Payload.Length}");
+     }
    }else if(canonicalScene&&SwvenAppearanceCodec.TryDown(decoded,out var appearance)){
 
      // Signed wings392/393 and ordinary couture419/420 have different envelopes.
@@ -674,6 +684,21 @@ sealed class OwnedLoginBridge : IDisposable {
    if(op is 118 or 120 or 1006)riftPanel.Close();
    
    if(op is 10 or 1006){compose.Reset();strengthen.Reset();ranks.Reset();}
+   if(canonicalScene && op is 326 or 333 or 669 or 674 or 677){
+       // The task tab asks for both counters and weekly totals back to back.
+       if(sworn.RefreshDue()){
+           await riftPanel.Write(destination,SwornPanel.Refresh,lifetime.Token);
+           log($"SwornMain request op={op} bytes={length}");
+       }
+       continue;
+   }
+   if(canonicalScene && SwornPanel.TryAction(frame,out var swornAction)){
+       history.UpStage="write-server";
+       await riftPanel.Write(destination,swornAction,lifetime.Token);
+       history.LastUpWrite=op;
+       log($"SwornMain action op={op} bytes={length}");
+       continue;
+   }
    if(op==605){
     try {
      if(SwvenGameplayCodec.TryUpWire(frame,out var query,out _))ranks.Request(query);
@@ -723,6 +748,8 @@ sealed class OwnedLoginBridge : IDisposable {
     await riftPanel.Write(destination,legacy,lifetime.Token);
     history.LastUpWrite=op;
     if(readBooks)await riftPanel.Write(destination,NativeStrength.Query,lifetime.Token);
+    if(canonicalScene && SwornPanel.MembershipChange(legacy))
+        await riftPanel.Write(destination,SwornPanel.Enter,lifetime.Token);
 
     if(op==22){var portal=(byte[])frame.Clone();for(int i=4;i<portal.Length;i++)portal[i]^=129;log($"Portal22 forwarded: client-link={BinaryPrimitives.ReadUInt32LittleEndian(portal.AsSpan(2))}; authoritative map/distance/level checks retained.");}
 

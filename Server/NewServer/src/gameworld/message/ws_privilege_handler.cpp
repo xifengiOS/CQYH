@@ -3,6 +3,7 @@
 #include "../../ws_realm_switches.h"
 #include "ws_wushuang_runtime.h"
 #include "ws_strengthen_runtime.h"
+#include "ws_brother.h"
 #include "ws_f12_settings.h"
 #include "message_handler.h"
 #include "role.h"
@@ -74,6 +75,14 @@ void CCliMessageHandler::OnWsPrivilege(CRole* role,const char* data){
  if(command==906){
   const auto request=size>=8?PrivilegeRead(p+6,2):0;
   if(request==525 && size==8){cqyh::strengthen::Sync(role);return;}
+  // Only a bridge requesting this role's snapshot understands the new 907 targets.
+  if(request==528||(request>=329&&request<=332)||(request>=670&&request<=673)||request==675||request==676){
+   cqyh::brother::PanelAction(role,p+6,size-6);return;
+  }
+  if(request==526||request==527){
+   if(size==8)cqyh::brother::SendPanelSnapshot(role,request==526);
+   return;
+  }
   const int result=(request==371||request==373)?cqyh::strengthen::Handle(role,p+6,size-6):request==89&&size==26?role->GetItemBag()->WsYouShu(-1,p+6):request>=306&&request<=310?cqyh::wushuang::Handle(role,p+6,size-6):cqyh::appearance::Handle(role,p+6,size-6);
   if(result!=errSuccess)DoErrorCodeNotify(role,result,0,0);
   return;

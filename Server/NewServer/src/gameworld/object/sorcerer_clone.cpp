@@ -1,5 +1,7 @@
 ﻿#include "stdafx.h"
 #include "sorcerer_clone.h"
+#include "sworn_assist.h"
+#include <charconv>
 #include "sorcerer_clone_policy.h"
 #include "role.h"
 #include "hero.h"
@@ -32,7 +34,7 @@ public:
     CAura* GetAura(INT32 id) override { return CSpellConfig::GetInstance().FindAuraTemplate(id); }
 };
 struct State {
-    CHero* actor{};CRole* owner{};UINT32 ownerId{};
+    CHero* actor{};CRole* owner{};UINT32 ownerId{}, assistMember{};
     int expires{},nextDecision{},deadUntil{},rune{},weaponType{},lifetimeMs{},damageRate{};
     unsigned rotation{};
     SnapshotBook book;
@@ -44,6 +46,14 @@ struct State {
 // Engine destructors can call this module during global shutdown.
 auto& states=*new std::map<UINT32,std::unique_ptr<State>>;
 UINT32 generator=0;
+CHero* Allocate(UINT32& id) {
+    auto& world=CGameWorld::GetInstance();
+    for(unsigned attempt=0;attempt<1024;++attempt) {
+        id=MakeObjectID(otHero,0x0e000000u|(++generator&0x00ffffffu));
+        if(!world.FindHero(id))return world.NewHero(id);
+    }
+    return nullptr;
+}
 State* Find(CHero* actor) {
     if(!actor)return NULL;auto i=states.find(actor->GetObjID());
     return i!=states.end()&&i->second->actor==actor?i->second.get():NULL;
@@ -52,6 +62,13 @@ bool OwnerValid(const State& s) {
     auto current=CGameWorld::GetInstance().FindRole(s.ownerId);
     if(!current||current!=s.owner)return false;
     const auto status=current->GetState();
+    if(s.assistMember) {
+        auto& world=CGameWorld::GetInstance();
+        return status==rsPlaying&&!current->IsDead()&&!current->IsLoading()&&!current->IsDeleteSelf()
+            &&current->GetScene()&&s.actor->GetScene()==current->GetScene()
+            &&!s.actor->IsDeleteSelf()&&!s.actor->IsDead()&&world.GetGameFrame()<s.expires
+            &&!world.FindRole(s.assistMember)&&sworn_assist::StillMember(current,s.assistMember);
+    }
     return (status==rsPlaying||status==rsInJump||status==rsJumpInGSWaitClientLoad||status==rsWaitClientLoad)
         &&!current->IsDead();
 }
@@ -80,8 +97,16 @@ void EraseParked(UINT32 id) {
     actor->UnInit(); // Forget erases the state after native spell cleanup.
     CGameWorld::GetInstance().DelHero(actor);
 }
+bool ProtectedAlly(const State& s,CCharacter* target) {
+    if(!s.assistMember)return false;
+    // Both target acquisition and delayed damage pass through here, including
+    // collateral damage when a player walks into an area effect.
+    if(!target||target->GetObjType()!=otNpc||target->GetHostID())return true;
+    auto npc=static_cast<CNpc*>(target);
+    return npc->IsPet()||npc->IsSummoned();
+}
 bool TargetValid(State& s,CCharacter* target,CSpell* spell) {
-    return target&&target!=s.actor&&target!=s.owner&&!target->IsDead()
+    return target&&target!=s.actor&&target!=s.owner&&!target->IsDead()&&!ProtectedAlly(s,target)
         &&target->GetHostID()!=s.ownerId&&target->GetScene()==s.actor->GetScene()&&s.owner->CanAttack(target)
         &&g_Abs(target->GetX()-s.owner->GetX())<=20*GRID_WIDTH
         &&g_Abs(target->GetY()-s.owner->GetY())<=20*GRID_WIDTH
@@ -120,7 +145,7 @@ bool DamageAllowed(CCharacter* caster,CCharacter* target) {
     // Recheck delayed hits as well as acquisition: PK mode, team and guild
     // may change after a projectile has already been launched.
     return s&&OwnerValid(*s)&&target&&target!=s->owner&&target!=actor
-        &&s->owner->CanAttack(target)&&actor->CanAttack(target);
+        && !ProtectedAlly(*s,target)&&s->owner->CanAttack(target)&&actor->CanAttack(target);
 }
 int WeaponType(CHero* actor) { auto s=Find(actor);return s?s->weaponType:WEAPONTYPE_HAND; }
 bool Appearance(CHero* actor,ExternalMessage::G2C_SYNC_ROLE_DATA& data) {
@@ -135,14 +160,16 @@ void Forget(CHero* actor) {
     if(!actor)return;auto i=states.find(actor->GetObjID());
     if(i!=states.end()&&i->second->actor==actor)states.erase(i);
 }
-void ForgetOwner(CRole* owner) {
+static void RemoveOwned(CRole* owner,bool illusionsOnly) {
     std::vector<UINT32> parked;
     for(auto& pair:states)if(pair.second->owner==owner&&pair.second->ownerId==owner->GetObjID()) {
+        if(illusionsOnly&&pair.second->assistMember)continue;
         if(pair.second->actor->GetScene())pair.second->actor->DeleteSelf();
         else parked.push_back(pair.first);
     }
     for(auto id:parked)EraseParked(id);
 }
+void ForgetOwner(CRole* owner) { RemoveOwned(owner,false); }
 void OwnerFrame(CRole* owner) {
     if(!owner)return;
     std::vector<UINT32> parked;
@@ -180,11 +207,7 @@ bool Summon(CCharacter* caster,CSpellInstance* spell) {
         WRN("sorcerer_clone rejected invalid native parameters seconds=%d damage_delta=%d",lifetimeSeconds,damageDelta);return false;
     }
     auto& world=CGameWorld::GetInstance();
-    UINT32 id=0;CHero* actor=NULL;
-    for(unsigned attempt=0;attempt<1024&&!actor;++attempt) {
-        id=MakeObjectID(otHero,0x0e000000u|(++generator&0x00ffffffu));
-        if(!world.FindHero(id))actor=world.NewHero(id);
-    }
+    UINT32 id=0;CHero* actor=Allocate(id);
     if(!actor)return false;
     if(!actor->InitPhantom(owner,id)){actor->UnInit();world.DelHero(actor);return false;}
     auto state=std::make_unique<State>();auto& s=*state;s.actor=actor;s.owner=owner;s.ownerId=owner->GetObjID();s.rune=rune;s.weaponType=owner->GetWeaponType();
@@ -213,7 +236,7 @@ bool Summon(CCharacter* caster,CSpellInstance* spell) {
     actor->GetAttrList().SetAttrBase(actor,catDmgEnhance,SnapshotDamageEnhance(owner->GetAttr(catDmgEnhance),damageDelta));
     // Recasting replaces this owner's previous illusion; no recursive clones
     // and no slot in the owner's real hero/equipment/durability state is used.
-    ForgetOwner(owner);states[id]=std::move(state);
+    RemoveOwned(owner,true);states[id]=std::move(state);
     if(!Place(*states[id],owner->GetScene(),owner->GetX(),owner->GetY(),owner->GetZ())) {
         EraseParked(id);return false;
     }
@@ -251,7 +274,10 @@ bool Tick(CHero* actor) {
         if(!target)target=Target(*s,attack);
         if(!TargetValid(*s,target,attack))continue;
         const auto result=actor->CastSpell(attack,target,target->GetX(),target->GetY(),target->GetZ());
-        if(result==errSuccess){s->rotation=(index+1)%s->attacks.size();return true;}
+        if(result==errSuccess){
+            if(!s->assistMember)s->rotation=(index+1)%s->attacks.size();
+            return true;
+        }
         if(result==errSpellOutOfRange)approach=true;
     }
     if(approach&&target){actor->MoveTo(target->GetX(),target->GetY());return true;}
@@ -263,3 +289,5 @@ bool Tick(CHero* actor) {
     return true;
 }
 } }
+
+#include "sworn_assist.inc"

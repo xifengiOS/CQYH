@@ -14,6 +14,7 @@
 #include "ws_zhenmo_policy.h"
 #include "equipment_extra.h"
 #include "ws_appearance_runtime.h"
+#include "ws_brother_power.h"
 #include "excellent_effects.h"
 using cqyh::talent::Result;
 namespace {
@@ -34,6 +35,11 @@ cqyh::talent::ExtendedStats CWsTalent::Extended(CRole* role)const{
   result.values[static_cast<unsigned>(cqyh::talent::ExtendedAttribute::MagicalResistance)]+=cqyh::talent::zhenmo::StarResistance;
  }}
  if(role){
+  const auto brother=cqyh::brother::power::Active(role);
+  using Key=cqyh::talent::ExtendedAttribute;
+  result.values[static_cast<unsigned>(Key::PhysicalResistance)]+=brother.physicalResistance;
+  result.values[static_cast<unsigned>(Key::MagicalResistance)]+=brother.magicResistance;
+  result.values[static_cast<unsigned>(Key::HolyMaximum)]+=brother.holyMax;
   const int wire[4]{85,86,87,88};
   const cqyh::talent::ExtendedAttribute keys[4]{cqyh::talent::ExtendedAttribute::PhysicalResistance,cqyh::talent::ExtendedAttribute::MagicalResistance,cqyh::talent::ExtendedAttribute::PhysicalRecovery,cqyh::talent::ExtendedAttribute::MagicalRecovery};
   for(int i=0;i<4;++i){auto& value=result.values[static_cast<unsigned>(keys[i])];INT64 total=INT64(value)+cqyh::equipment_extra::Value(role,wire[i]);
@@ -66,14 +72,24 @@ bool CWsTalent::Consume(CRole* role,int item,int count){
 void CWsTalent::Refresh(CRole* role){
  if(!role)return;
  // Reuse only the statically unused tail of the existing cache; no role layout
- // or save format changes.119 is ready marker,120..127 cache the8 wire fields.
- constexpr int readyIndex=119,displayBegin=120;
- static_assert(catTotal<=readyIndex,"native attributes overlap the display cache");
+ // or save format changes. 118 is the last synced brother power, 119 is the
+ // ready marker and 120..127 cache the eight wire fields.
+ constexpr int brotherPower=118,readyIndex=119,displayBegin=120;
+ static_assert(catTotal<=brotherPower,"native attributes overlap the display cache");
  std::array<int,128> next{};
  state_.Attributes(role->GetClass(),role->GetLevel(),[&](int attr,int n){if(attr>catDefault&&attr<catTotal)next[attr]+=n;});
  // Permanent HP seals are not death-removable in the reference. Preserve their
  // maximum through resurrection; only temporary/life-conversion effects stop.
  next[catMaxHp]+=Extended(role).Get(cqyh::talent::ExtendedAttribute::Hp);
+ const auto brother=cqyh::brother::power::Active(role);
+ next[catMaxHp]+=brother.hp;
+ next[catMagDef]+=brother.magicMin;
+ next[catMaxMagDef]+=brother.magicMax;
+ next[catPhyDef]+=brother.physicalMin;
+ next[catMaxPhyDef]+=brother.physicalMax;
+ // Rank one of 19007 explicitly grants 0-1 to all five attack ranges.
+ for(int attr:{catMaxPhyAtk,catMaxMagAtk,catMaxTaoAtk,catMaxStabAtk,catMaxArcheryAtk})
+  next[attr]+=brother.attackMax;
  if(!role->IsDead()){
   const int family=ClassIndex(role->GetClass());const int main=cqyh::talent::MainAttackAttribute(role->GetClass());
   if(family>=0&&Has(role,26308+Family(role->GetClass())))for(int i=0;i<5;++i)if(role->GetFirstAura(26450+family*5+i)){next[main]+=i+1;break;}
@@ -84,6 +100,7 @@ void CWsTalent::Refresh(CRole* role){
  }
  const auto display=DisplayAttributes(role);
  const bool displayReady=!role->IsLoading()&&role->GetScene()!=nullptr&&role->GetSessionID()!=0;
+ next[brotherPower]=applied_[brotherPower];
  const bool displayChanged=displayReady&&(!applied_[readyIndex]||!std::equal(display.begin(),display.end(),applied_.begin()+displayBegin));
  next[readyIndex]=displayReady?applied_[readyIndex]:0;std::copy(display.begin(),display.end(),next.begin()+displayBegin);
  for(int attr=catDefault+1;attr<catTotal;++attr)if(next[attr]!=applied_[attr])role->GetAttrList().AddAttrA(role,attr,next[attr]-applied_[attr]);
@@ -91,6 +108,8 @@ void CWsTalent::Refresh(CRole* role){
  if(role->GetHp()>role->GetAttr(catMaxHp))role->SetHp(role->GetAttr(catMaxHp));
  if(role->GetMp()>role->GetAttr(catMaxMp))role->ChangeMp(role->GetAttr(catMaxMp)-role->GetMp());
  if(displayChanged)applied_[readyIndex]=CCliMessageHandler::GetInstance().DoTalentAttributes(role)?1:0;
+ if(displayReady&&applied_[brotherPower]!=brother.score&&CCliMessageHandler::GetInstance().DoSyncRolePow(role,role))
+  applied_[brotherPower]=brother.score;
 }
 void CWsTalent::ClearSlot(CRole* role,int slot){
  int family=ClassIndex(role->GetClass());if(family<0)return;

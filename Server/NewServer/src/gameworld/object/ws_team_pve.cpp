@@ -413,7 +413,7 @@ void Claim(CRole* r,CNpc* n,int index,int choice){
  const int mask=BrotherReceipt(r),bit=BrotherBit(index);
  if(mask&bit){
     r->SetVariable(BrotherClaimSlot,Day()*16+(mask&~bit));
-    cqyh::brother::Award(r,50);
+    cqyh::brother::Award(r,50,bit==1?5:bit==2?6:bit==4?7:8);
  }
  if(r->GetVariable(Milestone)<1)r->SetVariable(Milestone,1);CCliMessageHandler::GetInstance().DoSaveRole(r,FALSE);Say(r,n,u8"领取成功：80万经验、13000银币及所选绑定奖励已到账。");
 }

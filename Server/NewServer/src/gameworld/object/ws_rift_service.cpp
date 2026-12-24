@@ -38,6 +38,8 @@
 #include <algorithm>
 
 #include "ws_brother.inc"
+#include "ws_brother_actions.inc"
+#include "ws_gem_npc.inc"
 namespace cqyh::rift {
 namespace {
 const char* Text(const char8_t* text) { return reinterpret_cast<const char*>(text); }
@@ -158,6 +160,7 @@ const char* InteractionText(CRole* role, CNpc* npc, std::string& storage)
     if(auto* root=tomb::Dialog(role,npc,storage))return root;
     if(auto* root=gathering::Dialog(role,npc))return root;
     if(auto* root=cqyh::brother::Dialog(role,npc,storage))return root;
+    if(auto* root=cqyh::gems::Dialog(role,npc,storage))return root;
     if(auto* root=guild_home::Dialog(role,npc,storage))return root;
     if(auto* root=guild_beast::Dialog(role,npc,storage))return root;
     if(auto* root=guild_week::Dialog(role,npc,storage))return root;
@@ -177,6 +180,7 @@ bool SelectOption(CRole* role, CNpc* npc, int option, int& result)
     if(tomb::Select(role,npc,option,result))return true;
     if(gathering::Select(role,npc,option,result))return true;
     if(cqyh::brother::Select(role,npc,option,result))return true;
+    if(cqyh::gems::Select(role,npc,option,result))return true;
     if(guild_home::Select(role,npc,option,result))return true;
     if(guild_beast::Select(role,npc,option,result))return true;
     if(guild_week::Select(role,npc,option,result))return true;

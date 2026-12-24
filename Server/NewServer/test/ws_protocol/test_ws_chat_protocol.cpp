@@ -46,6 +46,15 @@ int main(){
     p[2]--;check(DecodeChatInbound(p).status==Status::Malformed);
     check(DecodeChatInbound(B{1,0}).status==Status::Unsupported);
     ChatSettings cfg;cfg.roleLevel=[](std::uint32_t id)->std::optional<std::int32_t>{if(id==31)return 27;return {};};
+    constexpr unsigned brother=0xc0000000u;
+    B speech{17,2,11,0,0,0,0,192,'.','a',0};
+    r=DecodeChatInbound(speech);check(r.status==Status::Ok);
+    check(get(r.bytes,0,2)==ExternalMessage::c2g_chat_message&&get(r.bytes,4,4)==brother&&r.bytes[8]==cltNormal);
+    speech[4]=1;check(DecodeChatInbound(speech).status==Status::Unsupported);
+    speech[4]=0;speech[9]=0;check(DecodeChatInbound(speech).status==Status::Malformed);
+    r=EncodeChatOutbound(outgoing(false,brother,31,1,chinese,{'n',0}),cfg);
+    check(r.status==Status::Ok&&get(r.bytes,0,2)==541&&get(r.bytes,4,4)==31&&get(r.bytes,8,4)==brother&&get(r.bytes,16,4)==27);
+    check(EncodeChatOutbound(outgoing(false,brother+1,31,1,chinese,{'n',0}),cfg).status==Status::Unsupported);
     for(bool ms:{false,true})for(auto channel:{Screen,Scene,Group}){
         auto b=outgoing(ms,channel,31,1,chinese,{'n',0});r=EncodeChatOutbound(b,cfg);
         check(r.status==Status::Ok);check(get(r.bytes,0,2)==(channel==Screen?179u:541u));
@@ -58,7 +67,9 @@ int main(){
     check(EncodeChatOutbound(outgoing(false,Screen,32,1,{'x',0},{'n',0}),cfg).status==Status::Unsupported);
     check(EncodeChatOutbound(outgoing(false,Screen,31,1,{'x',0},{'n'}),cfg).status==Status::Malformed);
     check(EncodeChatOutbound(outgoing(false,Screen,31,1,{'x',0},{'n',0,'z',0}),cfg).status==Status::Malformed);
-    b[12]|=16;check(EncodeChatOutbound(b,cfg).status==Status::Unsupported);
+    // The existing GM bit must not change the client chat location.
+    b[12]|=16;r=EncodeChatOutbound(b,cfg);check(r.status==Status::Ok&&get(r.bytes,12,4)==1);
+    b[12]|=32;check(EncodeChatOutbound(b,cfg).status==Status::Unsupported);
     r=EncodeChatOutbound(outgoing(true,0,0,1,{'x',0},{0}),{});check(r.status==Status::Ok&&get(r.bytes,16,4)==0&&get(r.bytes,0,2)==541);
     for(std::size_t len=0;len<9;++len)check(DecodeChatInbound(B(len,0)).status!=Status::Ok);
     std::cout<<checks<<" chat checks passed; native IDs "<<ExternalMessage::c2g_chat_message<<'/'<<ExternalMessage::g2c_chat_message<<'/'<<ExternalMessage::m2c_chat_message<<", text offsets "<<offsetof(ExternalMessage::G2C_CHAT_MESSAGE,szMessage)<<'/'<<offsetof(ExternalMessage::M2C_CHAT_MESSAGE,szMessage)<<'\n';

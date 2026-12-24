@@ -7,6 +7,7 @@
 #include "imessage_notifier.h"
 #include "game_world.h"
 #include "chat_def.h"
+#include "ws_brother.h"
 #include "server_config.h"
 #include "scene_data.h"
 
@@ -35,6 +36,15 @@ void CCliMessageHandler::OnChatMessage(CRole* poRole, const char* pData)
 	LOG_PROCESS_ERROR(poRole->GetScene());
 	pcSceneData = poRole->GetScene()->GetSceneData();
 	LOG_PROCESS_ERROR(pcSceneData);
+
+    if(pMsg->dwTargetID==0xc0000000u){
+        PROCESS_ERROR_RET_CODE(!pcSceneData->bCannotGuildChat&&pMsg->byLocation==cltNormal,errChatSceneForbidden);
+        PROCESS_ERROR_RET_CODE(CGameWorld::GetInstance().GetGameFrame()>=poRole->GetNormalChatTimer(),errChatTooFrequent);
+        poRole->SetNormalChatTimer(CGameWorld::GetInstance().GetGameFrame()+CONVERT_TIME(g_GWConfig.ChatConfig.nNormalMsgInterval));
+        if(cqyh::brother::Chat(poRole,pMsg->szMessage,nMessageSize))
+            DoDLChatMessage(poRole,pMsg->dwTargetID,pMsg->szMessage,nMessageSize);
+        return;
+    }
 
 	switch (pMsg->dwTargetID)
 	{

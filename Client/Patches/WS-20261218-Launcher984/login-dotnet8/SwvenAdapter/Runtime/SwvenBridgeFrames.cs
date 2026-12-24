@@ -16,7 +16,7 @@ static class SwvenBridgeFrames
             // SignFrame includes its native variable header and one transport XOR.
             return codec.SignFrame(frame.Opcode,frame.Payload);
         }
-        if(frame.Opcode is not (78 or 274 or 387 or 389 or 406 or 407 or 408 or 419 or 420 or 434 or 435 or 437)||frame.Payload.Length<2||
+        if(frame.Opcode is not (78 or 274 or 387 or 389 or 406 or 407 or 408 or 413 or 414 or 415 or 416 or 721 or 723 or 725 or 732 or 419 or 420 or 434 or 435 or 437)||frame.Payload.Length<2||
            BinaryPrimitives.ReadUInt16LittleEndian(frame.Payload)!=frame.Opcode)
             throw new InvalidDataException("Appearance ordinary target");
         int expected=SwvenGameplayProfile.Sizes[frame.Opcode];

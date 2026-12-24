@@ -1,4 +1,5 @@
 ﻿#include "stdafx.h"
+#include "ws_brother.h"
 #include "ws_wolong.h"
 #include "ws_potion_time.h"
 #include "npc.h"
@@ -58,6 +59,12 @@ void CCliMessageHandler::OnCastSpellEx(CRole* poRole, const char* pData)
     // A redundant summon must acknowledge only itself. Once it reaches
     // DeferManual it can evict the player's queued spell during an assist.
     const int summonID = selfKey->wSpellID;
+#ifndef _ROBOT
+    if(cqyh::brother::CastFlag(poRole,summonID,selfKey->dwTargetID)){
+        DoCastOver(poRole,summonID,selfKey->bySerial);
+        return;
+    }
+#endif
     if(summonID==3024 && poRole->GetClass()==clsTaoist)
     {
         int remaining=0;
@@ -421,6 +428,9 @@ void CCliMessageHandler::OnCastSwitchSpell(CRole* poRole, const char* pData)
 	// this preserves MP, bag-rune durability, CC and authored cooldowns.
 	if(poSpell->GetAttr(satCastType)==spctActive
 		&& (cqyh::wushuang::data::FindSpell(poSpell->GetID()) != nullptr
+            // Emperor's Mantle is a WS type-5 self cast (request 33) for all classes.
+            // The active path checks the learned wing, crowd control and cooldown.
+            || poSpell->GetID()==27136
             || (poRole->GetClass()==clsWarrior && (poSpell->GetID()==1046 || poSpell->GetID()==1047))
             // The client sends type-5 self-cast 2049 through request33.
             || (poRole->GetClass()==clsArcher && poSpell->GetID()==2049)

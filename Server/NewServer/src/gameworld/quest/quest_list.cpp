@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "item.h" // Exact installed core80-byte v4 header during cumulative builds.
 #include "ws_island_faction.h"
+#include "ws_brother.h"
 #include <algorithm>
 #include <array>
 #include <iterator>
@@ -368,6 +369,10 @@ INT32 CQuestList::CanAccept(const QUEST_DATA* pQuestData, INT32 nAcceptType, INT
 	LOG_PROCESS_ERROR(pQuestData);
 	LOG_PROCESS_ERROR(m_pOwner);
 
+#ifndef _ROBOT
+    if(pQuestData->nQuestID>=2035&&pQuestData->nQuestID<=2037)
+        PROCESS_ERROR_RET_CODE(cqyh::brother::Members(m_pOwner)>0,errQuestLimitVar);
+#endif
     if(pQuestData->nQuestID==WsEmergencyGuideQuest)m_pOwner->TryDailyRefresh();
 
     nRetCode=WsScholarAcceptGate(m_pOwner,pQuestData->nQuestID);
@@ -862,6 +867,10 @@ INT32 CQuestList::CheckCompletion(INT32 nQuestID, bool navigationOnly)
 	pQuestData = CDataManager<QUEST_DATA>::GetInstance().GetData(nQuestID);
 	LOG_PROCESS_ERROR(pQuestData);
 
+#ifndef _ROBOT
+    if(nQuestID>=2035&&nQuestID<=2037)
+        PROCESS_ERROR_RET_CODE(cqyh::brother::Members(m_pOwner)>0,errQuestLimitVar);
+#endif
     if(!navigationOnly&&nQuestID==WsEmergencyGuideQuest)m_pOwner->TryDailyRefresh();
 
 	pAcceptedQuest = GetAcceptedQuest(nQuestID);

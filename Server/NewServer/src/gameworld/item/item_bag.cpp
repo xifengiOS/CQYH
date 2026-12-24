@@ -652,6 +652,30 @@ INT32 CItemBag::UseItem(UINT8 conslot, UINT8 itemslot)
         return errSuccess;
     }
 
+    // A paid cake must credit the full amount or remain in the bag. AddMoney
+    // normally clips awards at the wallet and earning caps and reports success.
+    if(item->m_pTemplate->m_nTemplateID==19990006) {
+        constexpr int gold=MONEYTYPE_02, amount=1000000;
+        if(!IsGeneralBag(conslot)||item->m_pTemplate->m_byDurType!=DURTYPE_STACK||
+           item->m_iteminfo.m_nCurDur<=0||m_pOwner->GetState()!=rsPlaying||
+           m_pOwner->IsLoading()||m_pOwner->GetFcmState()!=fcmsFull)return errItemCannotUse;
+        const INT64 before=GetMoneyInfo(gold);
+        if(before<0||amount>m_moneys_limit[gold]-before) {
+            m_pOwner->Say(m_pOwner->GetObjID(),cltTvShow,cqyh::boss_rewards::U(u8"金币余额将超过上限，庆典蛋糕已保留。"));
+            return errItemNoConsumeUse;
+        }
+        if(m_moneys_daily_earned_limit[gold]>0&&INT64(m_moneys_daily_earned[gold])+amount>m_moneys_daily_earned_limit[gold])
+            return errItemDailyMoneyExceeded;
+        if(m_moneys_weekly_earned_limit[gold]>0&&INT64(m_moneys_weekly_earned[gold])+amount>m_moneys_weekly_earned_limit[gold])
+            return errItemWeekMoneyExceeded;
+        const auto result=AddMoney(gold,amount,MONEYLOG_PACKAGE,19990006);
+        if(result!=errSuccess)return result;
+        _OnUseItemSuccess(conslot,itemslot,item);
+        CCliMessageHandler::GetInstance().DoSaveRole(m_pOwner,FALSE);
+        m_pOwner->Say(m_pOwner->GetObjID(),cltTvShow,cqyh::boss_rewards::U(u8"使用庆典蛋糕，获得100万金币。"));
+        return errSuccess;
+    }
+
     // BangYuan bag denominations are displayed in whole ingots. A reduced
     // or capped AddMoney can return success, so preflight the full amount.
     if(const int credit=cqyh::boss_rewards::BagCredit(item->m_pTemplate->m_nTemplateID)) {

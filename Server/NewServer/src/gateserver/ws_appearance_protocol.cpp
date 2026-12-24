@@ -38,6 +38,19 @@ Result DecodeAppearanceInbound(std::span<const std::uint8_t> p){
     if(p.size()<6||Get(p,2,2)!=p.size())return {Status::Malformed,{}};
     const auto op=Get(p,4,2);unsigned length=0;
     switch(op){case 525:length=2;break; // Companion-only snapshot request
+    case 526:case 527:length=2;break; // SwornMain, own role only (enter / refresh)
+    case 528:case 671:case 672:length=2;break;
+    case 329:case 330:case 331:case 332:
+        length=op==332?4:14;
+        if(p.size()!=length+4||Get(p,6,2)<1||Get(p,6,2)>3)return {Status::Malformed,{}};
+        break;
+    case 670:case 673:case 675:case 676:{
+        length=op==676?7:6;
+        if(p.size()!=length+4||(op==676&&(p[6]!=1&&p[6]!=2)))return {Status::Malformed,{}};
+        const auto who=Get(p,length,4);
+        if(!who||who>=0x10000000u)return {Status::Malformed,{}};
+        break;
+    }
     case 371:case 373:
         if(p.size()!=10||Get(p,6,4)<1||Get(p,6,4)>2)return {Status::Malformed,{}};
         length=6;break;
@@ -65,6 +78,30 @@ Result EncodeAppearanceCarrier(std::span<const std::uint8_t> p){
             if(valid)mask|=1u<<slot;
         }
     }
+    else if(target==723)valid=body.size()==61&&Get(body,0,4)>0&&Get(body,0,4)<0x10000000u&&body[4]&&body[35]==0&&body[36]&&body[60]==0;
+    else if(target==413)valid=body.size()==16&&Get(body,0,4)>0&&Get(body,0,4)<0x10000000u&&Get(body,12,4)==0;
+    else if(target==414)valid=body.size()==26&&Get(body,0,2)<1000&&Get(body,2,2)<5;
+    else if(target==415)valid=body.size()==4&&Get(body,0,4)<=10000000u;
+    else if(target==416&&body.size()==24){
+        valid=true;
+        for(unsigned i=0;i<3;++i){
+            const auto at=i*8;
+            if(Get(body,at,2)!=i+1||Get(body,at+2,2)>4||Get(body,at+4,2)>2||Get(body,at+6,2)>32767)
+                valid=false;
+        }
+    }
+    else if(target==721&&body.size()>=33){
+        // 25-byte name, rename flag, count, then up to ten 48-byte members.
+        auto count=Get(body,29,4);
+        valid=count>=1&&count<=10&&body.size()==33+48*count&&body[24]==0&&Get(body,25,4)==0;
+        for(unsigned i=0;valid&&i<count;++i){
+            const auto at=33+48*i;
+            auto role=Get(body,at,4);
+            valid=role&&role<0x10000000u&&Get(body,at+8,2)==i+1&&body[at+14]<=1&&body[at+47]==0;
+            for(unsigned j=0;j<i;++j)if(Get(body,33+48*j,4)==role)valid=false;
+        }
+    }
+    else if(target==725)valid=body.size()==8&&Get(body,0,4)<=1000&&Get(body,4,4)==1000;
     else if(target==274)valid=body.size()==2&&Get(body,0,2)==274;
     else if(target==392&&body.size()>=28){const auto count=Get(body,24,4);valid=count<=31&&body.size()==28+count*4;}
     else if(target==393)valid=body.size()==8&&Get(body,0,4)!=0;

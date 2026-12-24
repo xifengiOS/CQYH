@@ -25,10 +25,51 @@ bool Eligible(CRole* r,int id){
     return Valid(id)&&Members(r)>0&&Members(r)>=Rule(id,0).size&&Total(r)>=Required(id);
 }
 struct Plan {
-    struct Entry {int item,qty;};
+    struct Entry {int item,qty,container=-1,slot=-1,bound=1;};
+    Entry selected[10]{};
+    int slots=0;
+    bool Select(CItemBag* bag,const unsigned char* ids,int flag,int action){
+        UINT8 sizes[CONSLOT_COUNT]{};bag->GetContainerSizes(sizes);
+        for(int i=0;i<10;i++){
+            const int pos=ids[i];if(pos==255)continue;
+            // 329..331 do not contain container numbers. Do not guess if
+            // two different eligible stacks occupy the same index.
+            int matches=0;
+            for(int c:{CONSLOT_DEFAULT,CONSLOT_RESOURCE}){
+                if(pos>=sizes[c])continue;
+                auto* v=bag->GetItem(c,pos);if(!v)continue;
+                int item=v->m_iteminfo.m_nTemplateID;
+                bool valid=action==3?item==22004:
+                    item==22000+flag||item==110011||(item>=21001&&item<=21007)||
+                    (action>=4&&((item>=110006&&item<=110010)||item==110013||item==110014));
+                if(!valid)continue;
+                const int count=int(v->m_iteminfo.m_nCurDur);
+                if(count<=0||++matches>1)return false;
+                selected[slots]={item,count,c,pos,v->m_iteminfo.m_byBindType==BINDTYPE_BINDED};
+            }
+            if(!matches)return false;
+            for(int j=0;j<slots;j++)if(selected[j].slot==pos)return false;
+            ++slots;
+        }
+        return slots>0;
+    }
+    int Stock(CItemBag* bag,int item)const{
+        if(!slots)return bag->GetItemCount(item);
+        int total=0;for(int i=0;i<slots;++i)if(selected[i].item==item)total+=selected[i].qty;
+        return total;
+    }
     Entry entries[16]{};
     int used=0;
     bool Pick(CItemBag* bag,const int* choices,int count,int qty){
+        if(slots){
+            for(int j=0;j<slots&&qty>0;++j){
+                auto& v=selected[j];if(!v.qty||std::find(choices,choices+count,v.item)==choices+count)continue;
+                auto take=(std::min)(qty,v.qty);if(used>=16)return false;
+                entries[used]=v;entries[used++].qty=take;
+                qty-=take;v.qty-=take;
+            }
+            return qty==0;
+        }
         for(int i=0;qty>0&&i<count;++i){
             const int available=bag->GetItemCount(choices[i]);
             const int take=(std::min)(qty,available);
@@ -43,9 +84,10 @@ struct Plan {
         if(gold && bag->SubMoney(MONEYTYPE_02,gold,MONEYLOG_EXCHANGE,4811)!=errSuccess)return false;
         for(int i=0;i<used;++i){
             const auto& e=entries[i];
-            if(bag->DeleteItemId(e.item,static_cast<INT16>(e.qty),ITEMLOG_EXCHANGE,FALSE,4811)!=errSuccess){
+            if((e.slot<0?bag->DeleteItemId(e.item,static_cast<INT16>(e.qty),ITEMLOG_EXCHANGE,FALSE,4811):
+                bag->DeleteItemPos(e.container,e.slot,static_cast<INT16>(e.qty),ITEMLOG_EXCHANGE,4811))!=errSuccess){
                 if(gold)bag->AddMoney(MONEYTYPE_02,gold,MONEYLOG_EXCHANGE,4811);
-                for(int k=0;k<i;++k)bag->AddItem(entries[k].item,entries[k].qty,ITEMLOG_EXCHANGE,4811,TRUE);
+                for(int k=0;k<i;++k)bag->AddItem(entries[k].item,entries[k].qty,ITEMLOG_EXCHANGE,4811,entries[k].bound);
                 return false;
             }
         }
@@ -74,13 +116,23 @@ bool SpendFlag(CRole* r,int id){
     CCliMessageHandler::GetInstance().DoSaveRole(r,FALSE);
     return true;
 }
-bool Command(CRole* r,CNpc* n,int option,int& result){
-    if(option<877100||option>877199||!r||!n||!n->GetNpcData()||n->GetNpcData()->nTemplateID!=4811)return false;
+void SyncFlag(CRole*,int);
+bool RunFlag(CRole* r,CNpc* n,int option,int& result,const unsigned char* ids=nullptr){
+    // Null NPC only from PanelAction after validating a native command.
+    if(!r||option<877100||option>877199)return false;
+    result=errSuccess;
+    if(n){
+    if(!n->GetNpcData()||n->GetNpcData()->nTemplateID!=4811)return false;
     result=r->CanInteract(n);
     if(result!=errSuccess)return true;
-    auto tell=[&](const char* s){CCliMessageHandler::GetInstance().DoOpenDialog(r,n->GetObjID(),s);return true;};
+    }
+    auto tell=[&](const char* s){
+        if(n)CCliMessageHandler::GetInstance().DoOpenDialog(r,n->GetObjID(),s);
+        else r->Say(r->GetObjID(),cltTvShow,s);
+        return true;
+    };
     auto say=[&](const char8_t* s){return tell(flags::Txt(s));};
-    if(!r->GetScene()||r->GetScene()!=n->GetScene()||r->IsDead()||r->GetMoveState()==CMS_STALL||r->GetTrade()->IsTrading())
+    if(!r->GetScene()||(n&&r->GetScene()!=n->GetScene())||r->IsDead()||r->GetMoveState()==CMS_STALL||r->GetTrade()->IsTrading())
         return say(u8"请在结义官身边结束交易或摆摊后再试。");
     if(Members(r)<=0)return say(u8"请先创建或加入兄弟会。");
     if(option==877100)return say(u8"请选择兄弟令。多种职业的材料可混合使用，将按道具编号从小到大扣除。<#SO:877101>兄弟召唤令<#SO/><#SO:877102>兄弟协助令<#SO/><#SO:877103>兄弟同心令<#SO/>");
@@ -89,36 +141,46 @@ bool Command(CRole* r,CNpc* n,int option,int& result){
     const int q=FlagQuality(r,id),count=FlagCharges(r,id),action=(option-877100)/10;
     const auto& rule=flags::Rule(id,q<0?0:q);
     char msg[768]{};
-    if(action==0){
-        if(q<0)snprintf(msg,sizeof(msg),flags::Txt(u8"%s尚未获得。制作需要对应图纸1张、任意职业铭文石%d个、特级装备碎片%d个、金币%d。<#SO:%d>确认制作<#SO/><#SO:877100>返回<#SO/>"),
+    if(action==0&&n){
+        if(q<0)snprintf(msg,sizeof(msg),flags::Txt(u8"%s　制作需对应图纸1张<br>铭文石%d　特级装备碎片%d<br>金币%d　材料可混合职业<#SO:%d>确认制作<#SO/><#SO:877100>返回<#SO/>"),
             flags::Name(id),rule.runes,rule.fragments,rule.make,877110+id);
-        else{
-            char upgrade[340]{};
-            if(q<4)snprintf(upgrade,sizeof(upgrade),flags::Txt(u8"<br>进阶需要对应图纸1张、任意职业铭文石300个、任意职业装备精粹20个、特级装备碎片2000个、金币%d。<#SO:%d>确认进阶<#SO/>"),rule.upgrade,877140+q*10+id);
-            snprintf(msg,sizeof(msg),flags::Txt(u8"%s%d阶，剩余%d/%d次，冷却%d分钟，%s。激活需全会情谊%d，成员至少%d人。<br>每修复一次消耗金坚石%d个、金币%d。%s<#SO:%d>修复一次<#SO/><#SO:%d>尽量修满<#SO/><#SO:%d>激活<#SO/><#SO:877100>返回<#SO/>"),
-                flags::Name(id),q+1,count,rule.cap,rule.cd/60,flags::Txt(ActiveFlag(r)==id?u8"已激活":u8"未激活"),flags::Required(id),(std::max)(1,rule.size),rule.stone,rule.repair,upgrade,877120+id,877130+id,877180+id);
-        }
+        else snprintf(msg,sizeof(msg),flags::Txt(u8"%s　%d阶　%s<br>剩余%d/%d次　冷却%d分钟<br>激活需情谊%d　成员%d人<#SO:%d>%s<#SO/><#SO:%d>修复与进阶<#SO/><#SO:877100>返回<#SO/>"),
+            flags::Name(id),q+1,flags::Txt(ActiveFlag(r)==id?u8"已激活":u8"未激活"),count,rule.cap,rule.cd/60,flags::Required(id),(std::max)(1,rule.size),
+            877180+id,flags::Txt(ActiveFlag(r)==id?u8"取消激活":u8"激活"),877190+id);
+        return tell(msg);
+    }
+    if(action==9&&n&&q>=0){
+        char upgrade[256]{};
+        if(q<4)snprintf(upgrade,sizeof(upgrade),flags::Txt(u8"<br>进阶需图纸1　铭文石300　装备精粹20<br>特级装备碎片2000　金币%d<#SO:%d>确认进阶<#SO/>"),rule.upgrade,877140+q*10+id);
+        snprintf(msg,sizeof(msg),flags::Txt(u8"每次修复需金坚石%d　金币%d%s<#SO:%d>修复一次<#SO/><#SO:%d>尽量修满<#SO/><#SO:%d>返回<#SO/>"),
+           rule.stone,rule.repair,upgrade,877120+id,877130+id,877100+id);
         return tell(msg);
     }
     auto store=[&](unsigned state){
+        const int previous=ActiveFlag(r);
         r->SetVariable(flags::Slot,static_cast<int>(state));
         CCliMessageHandler::GetInstance().DoSaveRole(r,FALSE);
-        return Command(r,n,877100+id,result);
+        SyncFlag(r,previous);
+        if(!n){SendPanelSnapshot(r,false);return true;}
+        return RunFlag(r,n,877100+id,result);
     };
     const unsigned state=r->GetVariable(flags::Slot);
     if(action==8){
+        if(ActiveFlag(r)==id)return store(flags::Activate(state,0));
         if(!count)return say(u8"请先制作或修复该兄弟令。");
         if(!flags::Eligible(r,id))return say(u8"兄弟关系或成员人数不足，暂时无法激活。");
+        if(id==2)r->Say(r->GetObjID(),cltTvShow,flags::Txt(u8"协助令召唤离线兄弟，继承70%属性，助战10分钟，跨图收回。"));
         return store(flags::Activate(state,id));
     }
     auto* bag=r->GetItemBag();
     flags::Plan plan;
+    if(ids&&!plan.Select(bag,ids,id,action))return say(u8"材料格不匹配或背包和资源包同格，请调整后重试。");
     int gold=0,grade=q,charges=count;
     if(action==2||action==3){
         if(q<0||count>=rule.cap)return say(u8"未获得该令或使用次数已满。");
         const int stone=22004;
         int times=action==2?1:rule.cap-count;
-        times=(std::min)(times,int(bag->GetItemCount(stone))/rule.stone);
+        times=(std::min)(times,plan.Stock(bag,stone)/rule.stone);
         if(rule.repair)times=(std::min)(times,int(bag->GetMoney(MONEYTYPE_02,TRUE)/rule.repair));
         if(times<1||!plan.Pick(bag,&stone,1,times*rule.stone))return say(u8"金坚石或金币不足。");
         gold=rule.repair*times;
@@ -138,5 +200,8 @@ bool Command(CRole* r,CNpc* n,int option,int& result){
     }
     if(!plan.Charge(bag,gold))return say(u8"金币不足或材料发生变化，操作未完成。");
     return store(flags::Write(state,id,grade,charges));
+}
+bool Command(CRole* r,CNpc* n,int option,int& result){
+    return n&&RunFlag(r,n,option,result);
 }
 }

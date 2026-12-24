@@ -2,6 +2,7 @@
 #include "ws_appearance_runtime.h"
 #include "ws_rune_transfer_quote.h"
 #include "stdafx.h"
+#include "ws_brother.h"
 #include "ws_island_faction.h"
 #include "message_handler.h"
 #include "ws_starter_weapon.h"
@@ -287,6 +288,7 @@ void CCliMessageHandler::OnSelectDialogOption(CRole* poRole, const char* pData)
     CNpc* poNpc = NULL;
 
 #ifndef _ROBOT
+    if(cqyh::brother::AnswerCall(poRole,pMsg->nParam))return;
     if(pMsg->nParam>=9400000 && pMsg->nParam<9900000){
         extern int WsConfirmDestroy(CRole*,int);
         const int rc=WsConfirmDestroy(poRole,pMsg->nParam);
@@ -294,10 +296,14 @@ void CCliMessageHandler::OnSelectDialogOption(CRole* poRole, const char* pData)
         return;
     }
 #endif
-    // The scholar owns this range exclusively. Validate its NPC and distance in Select.
-    if (pMsg->nParam >= 870000 && pMsg->nParam < 874000) {
+    // NPC services validate their current NPC, proximity, scene and eligibility in Select.
+    if ((pMsg->nParam >= 870000 && pMsg->nParam < 874000) ||
+        (pMsg->nParam >= 877000 && pMsg->nParam < 877200) ||
+        (pMsg->nParam >= 878000 && pMsg->nParam < 879000)) {
         poNpc=CGameWorld::GetInstance().FindNpc(poRole->GetInteractNpc());
         nRetCode=errNpcNotFound;
+        if (pMsg->nParam>=877000 && std::strncmp(poRole->GetUserName(),"wsflow_",7)==0)
+            INF("WS NPC regression option=%d npc=%u",pMsg->nParam,poRole->GetInteractNpc());
         if (!cqyh::rift::SelectOption(poRole,poNpc,pMsg->nParam,nRetCode))
             nRetCode=errNpcNotFound;
         if(nRetCode!=errSuccess)poRole->ErrorCodeNotify(nRetCode,0,0);

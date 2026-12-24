@@ -55,7 +55,12 @@ Snapshot Read(CRole* r){Snapshot out;
  });
  if(r&&r->GetItemBag())for(int i=0;i<NES_EQUIPMENT_TOTAL;++i){
   auto* it=r->GetItemBag()->GetItem(CONSLOT_EQUIPPED,UINT8(i));
-  if(!it||!it->m_bAttrEffective||!it->m_iteminfo.m_byLevelupTimes)continue;
+  if(!it||!it->m_bAttrEffective)continue;
+  for(int gem:it->m_iteminfo.m_nSoulID) {
+   const int resist=gem==11100?40:gem==11101?80:0;
+   out.value[85]+=resist;out.value[86]+=resist;
+  }
+  if(!it->m_iteminfo.m_byLevelupTimes)continue;
   auto* step=Peng::Find(it->m_iteminfo.m_nTemplateID,int(it->m_iteminfo.m_byLevelupTimes)-1);
   if(step&&step->wire)out.value[step->wire]+=step->value;
  }

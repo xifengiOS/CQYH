@@ -32,7 +32,11 @@ public:
 
 public:
 	BOOL Init(CRole* poOwner, UINT32 dwHeroID, UINT32 dwExp, INT32 nSex, const HERO_ATTR_DATA* pHeroData);
-	BOOL InitPhantom(CRole* owner, UINT32 id);
+	struct PhantomStats {
+        char name[ROLE_NAME_LEN]{};
+        int job{}, sex{}, level{}, attributes[catTotal]{};
+    };
+    BOOL InitPhantom(CRole* owner, UINT32 id, const PhantomStats* source = nullptr);
 	BOOL IsPhantom() const { return m_bPhantom; }
 	BOOL UnInit(void);
 

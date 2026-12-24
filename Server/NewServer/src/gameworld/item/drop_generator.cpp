@@ -15,6 +15,7 @@
 #include "ws_green_doodad_drop.h"
 #include "ws_luck_runtime.h"
 #include "ws_boss_rewards.h"
+#include "ws_boss_socket_drops.h"
 #include "money_data.h"
 
 CDropGenerator::CDropGenerator()
@@ -137,7 +138,7 @@ BOOL CDropGenerator::GenerateDrops(INT32 nServerGroup, const DROP_CHANCE_DATA ch
     BOOL bUniqueOrBoss, BOOL bBigDrop, cqyh::boss_rewards::Drops* report)
 {
     INT32 nRetCode = 0;
-    CDrop* drops[MAX_NPC_DROP_CHANCE + cqyh::wolong::MaxDrops + std::size(cqyh::boss_rewards::Guaranteed)];
+    CDrop* drops[MAX_NPC_DROP_CHANCE + cqyh::wolong::MaxDrops + std::size(cqyh::boss_rewards::Guaranteed) + cqyh::boss_rewards::MaxSocketDrops];
     INT32 drop_count = 0;
     BOOL bRet = FALSE;
     CCharacter* pChar = CGameWorld::GetInstance().FindValidCharacter(ownerid);
@@ -322,6 +323,18 @@ BOOL CDropGenerator::GenerateDrops(INT32 nServerGroup, const DROP_CHANCE_DATA ch
     // Only a qualifying world-boss kill supplies this report. Roll once per death
     // outside the big-drop loop, without reducing ordinary slots or changing their rates.
     if(report) {
+        auto* slain=CGameWorld::GetInstance().FindNpc(srcid);
+        if (slain && slain->GetNpcData() && slain->GetScene()==scene) {
+            cqyh::boss_rewards::SocketDrops(slain->GetNpcData()->nTemplateID,
+                [](int bound){return g_Random(bound);},[&](int id){
+                    DropContent content{};
+                    content.m_type=DropContent::DROP_ITEM;
+                    content.m_item=CItemMgr::GetInstance().GenerateItem(id,1);
+                    auto* stone=content.m_item ? NewProtectedDrop(content) : nullptr;
+                    if(stone) drops[drop_count++]=stone;
+                    else INF("[WorldBoss] stone drop failed npc=%u item=%d",srcid,id);
+                });
+        }
         for(const auto& spec:cqyh::boss_rewards::Guaranteed) {
             DropContent content{};
             content.m_type=DropContent::DROP_ITEM;

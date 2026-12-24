@@ -83,17 +83,20 @@ BOOL CHero::UnInit(void)
 	return TRUE;
 }
 
-BOOL CHero::InitPhantom(CRole* owner, UINT32 id)
+BOOL CHero::InitPhantom(CRole* owner, UINT32 id, const PhantomStats* source)
 {
     if (!owner || !CCharacter::Init(id)) return FALSE;
     m_bPhantom = TRUE;
     m_dwHostID = owner->GetObjID();
-    m_nClass = owner->GetClass(); m_nSex = owner->GetSex(); m_nLevel = owner->GetLevel();
+    m_nClass = source ? source->job : owner->GetClass();
+    m_nSex = source ? source->sex : owner->GetSex();
+    m_nLevel = source ? source->level : owner->GetLevel();
     m_nFaction = owner->GetFaction(); m_nExp = 0;
     m_bIsSummoned = TRUE; m_bIsNameChanged = FALSE; m_nAiType = hatFollow;
-    strxcpy(m_szName, owner->GetName(), sizeof(m_szName));
+    strxcpy(m_szName, source ? source->name : owner->GetName(), sizeof(m_szName));
     SetBodyType(owner->GetBodyType());
-    for (int i=catDefault+1;i<catTotal;++i) m_AttrList.SetAttrBase(this,i,owner->GetAttr(i));
+    for (int i=catDefault+1;i<catTotal;++i)
+        m_AttrList.SetAttrBase(this,i,source ? source->attributes[i] : owner->GetAttr(i));
     m_nCurrentHp=m_AttrList.GetAttr(catMaxHp);m_nCurrentMp=m_AttrList.GetAttr(catMaxMp);
     SetCanRun(TRUE);
     return TRUE;

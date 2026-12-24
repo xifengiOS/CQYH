@@ -59,8 +59,8 @@ static class SwvenChatCodec
             result[8]=backendLocation;reason+=clear[9]=='.'&&clear[10]!=0?" route=gm-via-authoritative-chat":" route=131";return true;
         }
         // Social sender adds one location byte absent from native C2M_CHAT_MESSAGE.
-        reason=$"chat channel={(target==0?"named-whisper":(target>>28) switch{0=>"whisper",6=>"guild",7=>"team",_=>"unavailable"})} target=0x{target:X8} location={location} clientHint={hint}";
-        if((target>>28)!=0&&(target>>28)!=6&&(target>>28)!=7){reason+=" route=unavailable-channel";return false;}
+        reason=$"chat channel={(target==0xc0000000u?"brother":target==0?"named-whisper":(target>>28) switch{0=>"whisper",6=>"guild",7=>"team",_=>"unavailable"})} target=0x{target:X8} location={location} clientHint={hint}";
+        if(target!=0xc0000000u&&(target>>28)!=0&&(target>>28)!=6&&(target>>28)!=7){reason+=" route=unavailable-channel";return false;}
         if(target==0){
             int first=clear[9..].IndexOf((byte)0);Check(first>=1&&9+first+1<clear.Length,"named whisper strings");
             Text(clear.Slice(9,first+1));var name=clear[(10+first)..];Check(name.Length<=32,"whisper target name length");Text(name);

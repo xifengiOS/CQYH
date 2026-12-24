@@ -16,6 +16,24 @@ constexpr std::uint32_t WithEarnedWingMilestones(std::uint32_t owned, int level)
     return owned;
 }
 
+// Only speed penalties from the native aura/modifier tables. Type 16 also
+// includes disarms and attack reduction. Roots and mixed damage effects stay.
+constexpr bool EmperorSlow(int id)
+{
+    switch (id) {
+    case 1190: case 1191: case 1192: case 1193: case 1194: case 1195:
+    case 1196: case 1198: case 1199: case 20130: case 20131: case 25050:
+    case 25150: case 36102: case 51750: case 54540: case 58261: case 50120:
+    case 51280: case 35970: case 51780: case 54210:
+    case 30160: case 10364: case 10365: case 20434: case 20444:
+    case 20461: case 20470: case 20471: case 20501: case 15426: case 15411:
+    case 12021: case 12182: case 10491: case 25594: case 25533: case 2576:
+        return true;
+    default:
+        return false;
+    }
+}
+
 // Explicit user-approved defaults, not recovered original-server formulas.
 struct WingPolicy {
  int monsterCycleMs=10000,monsterDurationMs=5000,monsterRate=500,redMoonRate=1500;

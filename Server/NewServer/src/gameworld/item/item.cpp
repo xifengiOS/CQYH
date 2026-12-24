@@ -113,7 +113,10 @@ void Item::OnEquip(CCharacter* c, UINT16 refine, UINT8 cls, UINT8 slot)
         {
             const SOUL_DATA* soul_data = CDataManager<SOUL_DATA>::GetInstance().GetData(m_iteminfo.m_nSoulID[i]);
             LOG_PROCESS_ERROR(soul_data && soul_data->m_pAttrData);
-            CModifierTree::GetInstance().ApplyExtraNode(soul_data->m_pAttrData->m_nNodeID, c, NULL);
+            // Dual resistance is projected by equipment_extra from equipped
+            // sockets, not an extra random attribute on the host item.
+            if (m_iteminfo.m_nSoulID[i]!=11100 && m_iteminfo.m_nSoulID[i]!=11101)
+                CModifierTree::GetInstance().ApplyExtraNode(soul_data->m_pAttrData->m_nNodeID, c, NULL);
         }
     }
 
@@ -244,7 +247,10 @@ void Item::OnUnEquip(CCharacter* c, UINT16 refine, UINT8 cls, UINT8 slot)
         {
             const SOUL_DATA* soul_data = CDataManager<SOUL_DATA>::GetInstance().GetData(m_iteminfo.m_nSoulID[i]);
             LOG_PROCESS_ERROR(soul_data && soul_data->m_pAttrData);
-            CModifierTree::GetInstance().RollBackExtraNode(soul_data->m_pAttrData->m_nNodeID, c, NULL);
+            // Dual resistance is projected by equipment_extra from equipped
+            // sockets, not an extra random attribute on the host item.
+            if (m_iteminfo.m_nSoulID[i]!=11100 && m_iteminfo.m_nSoulID[i]!=11101)
+                CModifierTree::GetInstance().RollBackExtraNode(soul_data->m_pAttrData->m_nNodeID, c, NULL);
         }
     }
 

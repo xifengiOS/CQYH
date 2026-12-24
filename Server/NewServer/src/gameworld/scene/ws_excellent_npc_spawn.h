@@ -44,5 +44,10 @@ inline void AddConfigured(int scene,const NPC_SINGLE_SPAWN_HEADER* native,
     // Tucheng minimap (391,543), ground height from MirPb01.phx.
     constexpr Placement bowu{true,true,147,9672,120384,66112,6304,0};
     AddPlacement(bowu,scene,native,used,additions);
+    // Yin Shiyue beside Bi Cheng. NPC 7701 belongs to a dungeon encounter.
+    constexpr Placement yin[]={{true,true,147,6194,120256,70464,6584,0},
+                               {true,true,143,6194,139200,70208,43790,0},
+                               {true,true,102,6194,121408,55104,7032,0}};
+    for(const auto& p:yin)AddPlacement(p,scene,native,used,additions);
 }
 }
